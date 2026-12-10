@@ -153,8 +153,16 @@ con forma de escritorio para rehacerla luego es trabajo tirado.
 
 ### El color de cada instrumento
 
-Cada instrumento manda en su sección: su color tiñe tarjetas, diagramas,
-marcador y acentos, así que de un vistazo sabes dónde estás sin leer nada.
+Cada instrumento manda en su sección: su color tiñe **toda la interfaz** —fondo
+incluido, no solo las tarjetas—, así que de un vistazo sabes dónde estás sin
+leer nada. Al elegirlo, el color hace una transición suave (`AnimatedTheme`);
+al salir, vuelve el ámbar de la casa.
+
+Esto no se pinta a mano en cada widget: el color vive en el tema, en una
+extensión (`AppColors`) que lleva fondo, trama, focos y acento, más el `primary`
+de Material. Envolver una pantalla en `Theme(data: themeFor(skin: ...))` la
+re-tiñe entera, porque todo widget ya leía el color del tema. Una sola fuente de
+verdad, cero `skinOf()` desperdigado.
 
 | Instrumento | Color | Por qué |
 |---|---|---|
@@ -174,6 +182,26 @@ comprueba, así que retocarlos "porque se ve mejor" lo pondrá en rojo.
 
 El bajo y la batería ya tienen su color escrito aunque todavía no existan como
 instrumentos: cuando entren en el Árbol 14, el color está esperando.
+
+**Casa ordenada (lo que se hizo de paso):**
+
+- **Una tarjeta base** (`SelectableCard`): cuatro tarjetas del asistente
+  repetían la misma decoración (fondo teñido, canto, borde). Ahora vive una
+  sola vez y las demás se apoyan en ella.
+- **Modos en dos columnas con paso de página** en vez de una lista que
+  scrolea: tarjetas más pequeñas con su ilustración reescalada. Las filas se
+  adaptan a la altura (dos donde cabe, una en pantallas muy bajas).
+- **El asistente, partido en dos archivos**: la lógica del flujo en
+  `chords_setup_screen.dart` (de 1.480 a 421 líneas) y los widgets en
+  `chords_setup_widgets.dart` como `part`.
+- **El logotipo pasó de un Re a un Fa con cejilla** (el acorde-pared de todo
+  principiante), con la cejilla barriendo el mástil al animarse.
+
+**Apunte aparcado — sonido al pulsar el instrumento:** al tocar la tarjeta de
+un instrumento sonaría una muestra suya. Es su propia pieza, no de este árbol:
+necesita archivos de audio (→ **licencias**, muestras libres de derechos, al
+`LICENCIAS.md`) y un paquete de reproducción. Es la cara de "salida" del audio,
+hermana pequeña de los árboles 7–10.
 
 **Pendiente de este árbol:** probarlo en un teléfono de verdad, no solo en el
 emulador.
