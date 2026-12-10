@@ -1,0 +1,588 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+
+import '../models/chord.dart';
+import '../models/practice.dart';
+import '../models/quips.dart';
+import '../services/chord_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/app_background.dart';
+import '../widgets/chord_view.dart';
+import '../widgets/practice_fx.dart';
+import '../widgets/pressable.dart';
+
+/// Pantalla donde ocurre la práctica, según el modo elegido:
+///  - Descubrimiento: navegas libre por los acordes del filtro.
+///  - Contrarreloj: cuenta atrás por acorde y pasa solo al agotarse.
+///  - Hasta acertar: te quedas en el acorde hasta confirmar ("Lo tengo").
+///    Cuando llegue la detección de audio sustituirá a ese botón.
+///
+/// Además de mostrar el acorde, la pantalla **reacciona**: lleva la cuenta de
+/// la racha, mide lo que tardas en cada acorde y responde con partículas,
+/// destellos y comentarios sacados del [QuipBook] según lo que acabe de pasar.
+class ChordPracticeScreen extends StatefulWidget {
+  const ChordPracticeScreen({
+    super.key,
+    required this.service,
+    required this.settings,
+  });
+
+  final ChordService service;
+  final PracticeSettings settings;
+
+  @override
+  State<ChordPracticeScreen> createState() => _ChordPracticeScreenState();
+}
+
+class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
+  final Random _rng = Random();
+  final QuipBook _quips = QuipBook();
+
+  /// Mide lo que se tarda en cada acorde, para saber si vas rápido o lento.
+  final Stopwatch _clock = Stopwatch();
+
+  late final List<Chord> _pool;
+  int _index = 0;
+  Chord? _current;
+  int _position = 0;
+
+  int _done = 0;
+  int _streak = 0;
+  int _best = 0;
+
+  Timer? _timer;
+  int _remaining = 0;
+
+  /// Contadores que disparan los efectos: al cambiar, la capa correspondiente
+  /// reinicia su animación.
+  int _fxId = 0;
+  int _quipId = 0;
+  FxEvent? _fx;
+  Quip? _quip;
+
+  /// El acorde anterior acabó mal (se agotó el tiempo o costó mucho).
+  bool _lastWasBad = false;
+
+  /// Últimos acordes salidos, para detectar repeticiones.
+  final List<Chord> _recent = [];
+
+  PracticeSettings get _s => widget.settings;
+
+  bool get _isPlayMode => _s.mode != PracticeMode.descubrimiento;
+
+  @override
+  void initState() {
+    super.initState();
+    _pool = widget.service.practiceChords(
+      categories: _s.categories,
+      guitar: _s.instrument.isGuitar,
+      onlyBarre: _s.onlyBarre && _s.instrument.isGuitar,
+    )..shuffle(_rng);
+
+    if (_pool.isEmpty) return;
+
+    if (_isPlayMode) {
+      _current = _pool[_rng.nextInt(_pool.length)];
+      _remember(_current!);
+      if (_s.mode == PracticeMode.contrarreloj) _startTimer();
+    }
+    _clock.start();
+    _quip = _quips.pick(QuipSituation.arranque);
+    _quipId++;
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Reloj del modo contrarreloj
+  // ---------------------------------------------------------------------------
+
+  void _startTimer() {
+    _timer?.cancel();
+    _remaining = _s.secondsPerChord;
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() {
+        _remaining--;
+        if (_remaining <= 0) {
+          final emitted = _score(timedOut: true);
+          _nextChord(arrivalQuip: !emitted);
+          _remaining = _s.secondsPerChord;
+        }
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Puntuación y reacciones
+  // ---------------------------------------------------------------------------
+
+  /// Anota lo que acaba de pasar y lanza los efectos. Devuelve `true` si ha
+  /// soltado un comentario (para que el acorde siguiente no pise otro).
+  bool _score({required bool timedOut}) {
+    final seconds = _clock.elapsedMilliseconds / 1000.0;
+    _done++;
+
+    QuipSituation situation;
+    double intensity;
+
+    if (timedOut) {
+      final rompeRacha = _streak >= 3;
+      _streak = 0;
+      intensity = 0.4;
+      situation = rompeRacha ? QuipSituation.rachaRota : QuipSituation.agotado;
+    } else {
+      _streak++;
+      if (_streak > _best) _best = _streak;
+      intensity = seconds < 1.5
+          ? 1.0
+          : seconds < 3
+              ? 0.78
+              : seconds < 8
+                  ? 0.52
+                  : 0.32;
+      situation = _successSituation(seconds);
+    }
+
+    _fx = FxEvent(good: !timedOut, intensity: intensity);
+    _fxId++;
+    _lastWasBad = timedOut || seconds >= 8;
+
+    // "bien" es tan corriente que solo se dice de vez en cuando.
+    if (situation == QuipSituation.bien && _rng.nextDouble() > 0.35) {
+      return false;
+    }
+
+    _quip = _quips.pick(
+      situation,
+      n: situation == QuipSituation.racha
+          ? _streak
+          : situation == QuipSituation.hito
+              ? _done
+              : null,
+    );
+    _quipId++;
+    return true;
+  }
+
+  /// Qué merece comentarse cuando el acorde sale bien, por orden de interés.
+  QuipSituation _successSituation(double seconds) {
+    if (_isStreakMilestone(_streak)) return QuipSituation.racha;
+    if (_isDoneMilestone(_done)) return QuipSituation.hito;
+    if (_done == 60 || _done == 120) return QuipSituation.maraton;
+    if (_lastWasBad && seconds < 3) return QuipSituation.remontada;
+    if (seconds < 1.5) return QuipSituation.relampago;
+    if (seconds < 3) return QuipSituation.rapido;
+    if (seconds >= 8) return QuipSituation.lento;
+    return QuipSituation.bien;
+  }
+
+  static bool _isStreakMilestone(int s) =>
+      s == 3 || s == 5 || s == 10 || s == 15 || s == 20 || (s >= 30 && s % 10 == 0);
+
+  static bool _isDoneMilestone(int d) =>
+      d == 10 || d == 25 || d == 50 || d == 100 || (d >= 150 && d % 50 == 0);
+
+  /// Comentario sobre el acorde que acaba de aparecer (lleva cejilla, es raro,
+  /// ya había salido...). Solo a veces, para que no canse.
+  void _maybeArrivalQuip(Chord chord) {
+    if (_rng.nextDouble() > 0.45) return;
+
+    final situations = <QuipSituation>[];
+    if (_recent.where((c) => c == chord).length > 1) {
+      situations.add(QuipSituation.repetido);
+    }
+    final category = ChordCategoryInfo.categoryOf(chord.quality.id);
+    if (category == ChordCategory.extendidos ||
+        category == ChordCategory.disminuidosYAumentados) {
+      situations.add(QuipSituation.raro);
+    }
+    if (_s.instrument.isGuitar) {
+      final voicings = widget.service.resolve(chord).guitarVoicings;
+      if (voicings.isNotEmpty) {
+        final v = voicings.first;
+        if (v.hasBarre) situations.add(QuipSituation.cejilla);
+        if (v.baseFret == 1 && v.frets.contains(0)) {
+          situations.add(QuipSituation.abierto);
+        }
+      }
+    }
+    if (situations.isEmpty) return;
+
+    _quip = _quips.pick(
+      situations[_rng.nextInt(situations.length)],
+      chord: chord.name,
+    );
+    _quipId++;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Avanzar
+  // ---------------------------------------------------------------------------
+
+  void _remember(Chord chord) {
+    _recent.add(chord);
+    while (_recent.length > 5) {
+      _recent.removeAt(0);
+    }
+  }
+
+  Chord _pickRandomDifferent() {
+    if (_pool.length < 2) return _current ?? _pool.first;
+    var next = _current!;
+    while (next == _current) {
+      next = _pool[_rng.nextInt(_pool.length)];
+    }
+    return next;
+  }
+
+  void _nextChord({bool arrivalQuip = true}) {
+    _current = _pickRandomDifferent();
+    _remember(_current!);
+    _position = 0;
+    _clock
+      ..reset()
+      ..start();
+    if (arrivalQuip) _maybeArrivalQuip(_current!);
+  }
+
+  /// El usuario da el acorde por tocado.
+  void _confirm() {
+    setState(() {
+      final emitted = _score(timedOut: false);
+      _nextChord(arrivalQuip: !emitted);
+      if (_s.mode == PracticeMode.contrarreloj) {
+        _remaining = _s.secondsPerChord;
+        _startTimer();
+      }
+    });
+  }
+
+  void _navigate(int delta) {
+    setState(() {
+      _index = (_index + delta).clamp(0, _pool.length - 1);
+      _position = 0;
+      _clock
+        ..reset()
+        ..start();
+      final chord = _pool[_index];
+      _remember(chord);
+      _maybeArrivalQuip(chord);
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Interfaz
+  // ---------------------------------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      appBar: AppBar(title: Text(_s.mode.label)),
+      body: AppBackground(
+        child: _pool.isEmpty
+            ? const Center(child: Text('No hay acordes en tu selección.'))
+            : Stack(
+                children: [
+                  SafeArea(top: false, child: _buildMode(context)),
+                  Positioned.fill(
+                    child: PracticeFxLayer(id: _fxId, event: _fx),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget _buildMode(BuildContext context) {
+    switch (_s.mode) {
+      case PracticeMode.descubrimiento:
+        return _buildDiscovery(context);
+      case PracticeMode.contrarreloj:
+        return _buildTimed(context);
+      case PracticeMode.hastaAcertar:
+        return _buildUntilRight(context);
+    }
+  }
+
+  /// Marcador de arriba: reloj (si toca), racha y acordes hechos.
+  Widget _hud(BuildContext context, {bool withClock = false}) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+      child: Row(
+        children: [
+          if (withClock)
+            _Countdown(remaining: _remaining, total: _s.secondsPerChord),
+          const Spacer(),
+          StreakPill(streak: _streak),
+          const SizedBox(width: 10),
+          _counterPill(context, '$_done hechos', icon: Icons.check_rounded),
+        ],
+      ),
+    );
+  }
+
+  Widget _counterPill(BuildContext context, String text, {IconData? icon}) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: scheme.outlineVariant, width: 1),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 16, color: scheme.onSurfaceVariant),
+            const SizedBox(width: 6),
+          ],
+          Text(text, style: theme.textTheme.labelLarge),
+        ],
+      ),
+    );
+  }
+
+  Widget _chordCard(BuildContext context, Chord chord,
+      {bool allowPositionNav = false}) {
+    final resolved = widget.service.resolve(chord);
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: ReactionBox(
+            id: _fxId,
+            good: _fx?.good ?? true,
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 330),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeIn,
+                  transitionBuilder: (child, anim) => FadeTransition(
+                    opacity: anim,
+                    child: ScaleTransition(
+                      scale: Tween(begin: 0.92, end: 1.0).animate(anim),
+                      child: child,
+                    ),
+                  ),
+                  child: KeyedSubtree(
+                    key: ValueKey('${chord.name}-${_s.instrument}'),
+                    child: ChordView(
+                      resolved: resolved,
+                      instrument: _s.instrument,
+                      position: _position,
+                      onPosition: allowPositionNav
+                          ? (i) => setState(() => _position = i)
+                          : null,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Botón grande de acción, con el relieve de la casa.
+  Widget _actionButton(
+    BuildContext context, {
+    required String label,
+    required IconData icon,
+    required VoidCallback onTap,
+  }) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Pressable(
+      onTap: onTap,
+      depth: 6,
+      borderRadius: 16,
+      color: scheme.primary,
+      edgeColor: Pressable.darken(scheme.primary, 0.32),
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(icon, color: scheme.onPrimary),
+          const SizedBox(width: 8),
+          Text(
+            label,
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontSize: 17,
+              color: scheme.onPrimary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDiscovery(BuildContext context) {
+    final chord = _pool[_index];
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+          child: Row(
+            children: [
+              const Spacer(),
+              _counterPill(
+                context,
+                'Acorde ${_index + 1} de ${_pool.length}',
+                icon: Icons.explore_rounded,
+              ),
+            ],
+          ),
+        ),
+        QuipBubble(id: _quipId, quip: _quip),
+        Expanded(child: _chordCard(context, chord, allowPositionNav: true)),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Row(
+            children: [
+              OutlinedButton.icon(
+                onPressed: _index > 0 ? () => _navigate(-1) : null,
+                icon: const Icon(Icons.chevron_left),
+                label: const Text('Anterior'),
+              ),
+              const Spacer(),
+              FilledButton.icon(
+                onPressed:
+                    _index < _pool.length - 1 ? () => _navigate(1) : null,
+                icon: const Icon(Icons.chevron_right),
+                label: const Text('Siguiente'),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTimed(BuildContext context) {
+    final chord = _current!;
+    return Column(
+      children: [
+        _hud(context, withClock: true),
+        QuipBubble(id: _quipId, quip: _quip),
+        Expanded(child: _chordCard(context, chord)),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: _actionButton(
+            context,
+            label: 'Lo tengo',
+            icon: Icons.check_rounded,
+            onTap: _confirm,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildUntilRight(BuildContext context) {
+    final theme = Theme.of(context);
+    final chord = _current!;
+    return Column(
+      children: [
+        _hud(context),
+        QuipBubble(id: _quipId, quip: _quip),
+        Expanded(child: _chordCard(context, chord)),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(
+            children: [
+              _actionButton(
+                context,
+                label: 'Lo tengo',
+                icon: Icons.check_rounded,
+                onTap: _confirm,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Pronto: la detección de audio confirmará el acorde por ti.',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Cuenta atrás del modo contrarreloj: un anillo que se vacía, cambia de color
+/// (ámbar → cobre → rojo) y, en los últimos segundos, da un salto en cada
+/// tictac para meter prisa.
+class _Countdown extends StatelessWidget {
+  const _Countdown({required this.remaining, required this.total});
+
+  final int remaining;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final ratio = total == 0 ? 0.0 : (remaining / total).clamp(0.0, 1.0);
+    final urgent = remaining <= 3;
+    final color = ratio > 0.4
+        ? scheme.primary
+        : Color.lerp(AppTheme.copper, scheme.error,
+            ((0.4 - ratio) / 0.4).clamp(0.0, 1.0))!;
+
+    final dial = SizedBox(
+      width: 52,
+      height: 52,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: 1, end: ratio),
+        duration: const Duration(milliseconds: 520),
+        builder: (context, value, _) => Stack(
+          alignment: Alignment.center,
+          children: [
+            CircularProgressIndicator(
+              value: value,
+              strokeWidth: 5,
+              backgroundColor: scheme.surfaceContainerHigh,
+              valueColor: AlwaysStoppedAnimation(color),
+            ),
+            Text(
+              '$remaining',
+              style: theme.textTheme.titleMedium?.copyWith(color: color),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    return Row(
+      children: [
+        // En los últimos segundos el reloj pega un salto en cada tictac.
+        TweenAnimationBuilder<double>(
+          key: ValueKey(urgent ? remaining : -1),
+          tween: Tween(begin: urgent ? 1.22 : 1.0, end: 1),
+          duration: const Duration(milliseconds: 420),
+          curve: Curves.elasticOut,
+          builder: (context, scale, child) =>
+              Transform.scale(scale: scale, child: child),
+          child: dial,
+        ),
+        const SizedBox(width: 10),
+        Text('segundos', style: theme.textTheme.bodySmall),
+      ],
+    );
+  }
+}

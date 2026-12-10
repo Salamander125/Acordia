@@ -1,0 +1,215 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../theme/app_theme.dart';
+import 'grain.dart';
+
+/// El fondo de Acordia: una **sala de ensayo** en lugar de un degradado.
+///
+/// Tiene cuatro capas, de atrás hacia delante:
+///  1. El degradado base de madera/tinta cálida del tema.
+///  2. Tres focos de escenario (ámbar, cobre y verde agua) que derivan muy
+///     despacio en órbitas distintas, así que la pantalla nunca está del todo
+///     quieta ni se repite igual.
+///  3. Una trama tenue de cuerdas verticales y, abajo a la derecha, el motivo
+///     del diagrama de acorde del logo como marca de agua.
+///  4. Grano de película ([GrainOverlay]) para quitarle el aspecto digital.
+///
+/// Todo está pintado con [CustomPaint] y aislado en un [RepaintBoundary], y el
+/// contenido va encima sin enterarse.
+class AppBackground extends StatefulWidget {
+  const AppBackground({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<AppBackground> createState() => _AppBackgroundState();
+}
+
+class _AppBackgroundState extends State<AppBackground>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 44),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(gradient: AppTheme.backgroundGradient(scheme)),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: RepaintBoundary(
+              child: IgnorePointer(
+                child: AnimatedBuilder(
+                  animation: _controller,
+                  builder: (context, _) => CustomPaint(
+                    painter: _StagePainter(
+                      t: _controller.value,
+                      scheme: scheme,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned.fill(
+            child: RepaintBoundary(
+              child: GrainOverlay(
+                opacity: scheme.brightness == Brightness.dark ? 1.0 : 0.6,
+              ),
+            ),
+          ),
+          Positioned.fill(child: widget.child),
+        ],
+      ),
+    );
+  }
+}
+
+class _StagePainter extends CustomPainter {
+  _StagePainter({required this.t, required this.scheme});
+
+  /// Fase de la animación, 0 → 1 y vuelta a empezar.
+  final double t;
+  final ColorScheme scheme;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final dark = scheme.brightness == Brightness.dark;
+    final a = t * 2 * math.pi;
+    final short = size.shortestSide;
+
+    void light(Color color, double cx, double cy, double radius, double alpha) {
+      final center = Offset(size.width * cx, size.height * cy);
+      final rect = Rect.fromCircle(center: center, radius: radius);
+      final paint = Paint()
+        ..shader = RadialGradient(
+          colors: [
+            color.withValues(alpha: alpha),
+            color.withValues(alpha: 0),
+          ],
+          stops: const [0, 1],
+        ).createShader(rect);
+      canvas.drawRect(rect, paint);
+    }
+
+    // Tres focos en órbitas con periodos distintos: el conjunto no se repite
+    // en todo el ciclo, así que el fondo respira.
+    light(
+      AppTheme.amber,
+      0.18 + 0.12 * math.sin(a),
+      0.10 + 0.09 * math.cos(a * 0.8),
+      short * 0.78,
+      dark ? 0.17 : 0.11,
+    );
+    light(
+      AppTheme.copper,
+      0.88 + 0.10 * math.sin(a * 0.7 + 1.2),
+      0.80 + 0.10 * math.cos(a * 1.1),
+      short * 0.72,
+      dark ? 0.13 : 0.09,
+    );
+    light(
+      AppTheme.teal,
+      0.66 + 0.18 * math.sin(a * 1.3 + 2.4),
+      0.34 + 0.15 * math.cos(a * 0.6 + 0.5),
+      short * 0.62,
+      dark ? 0.10 : 0.07,
+    );
+
+    _paintStrings(canvas, size);
+    _paintWatermark(canvas, size);
+  }
+
+  /// Seis cuerdas verticales que se desvanecen hacia abajo.
+  void _paintStrings(Canvas canvas, Size size) {
+    final color = AppTheme.texture(scheme);
+    final paint = Paint()
+      ..strokeWidth = 1.2
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [color, color.withValues(alpha: 0)],
+      ).createShader(Offset.zero & size);
+
+    const count = 6;
+    for (var i = 0; i < count; i++) {
+      final x = size.width * (i + 0.5) / count;
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
+    }
+  }
+
+  /// El motivo del logo (cuerdas, trastes y tres dedos) como marca de agua
+  /// grande, girada, en la esquina inferior derecha.
+  void _paintWatermark(Canvas canvas, Size size) {
+    final color = AppTheme.texture(scheme).withValues(
+      alpha: AppTheme.texture(scheme).a * 1.6,
+    );
+    final side = size.shortestSide * 0.62;
+
+    canvas.save();
+    canvas.translate(size.width * 0.80, size.height * 0.88);
+    canvas.rotate(-0.14);
+
+    final inner = Rect.fromCenter(
+      center: Offset.zero,
+      width: side * 0.72,
+      height: side * 0.72,
+    );
+
+    const strings = 4;
+    const frets = 3;
+    final xs = List<double>.generate(
+      strings,
+      (i) => inner.left + inner.width * i / (strings - 1),
+    );
+    final ys = List<double>.generate(
+      frets,
+      (j) => inner.top + inner.height * j / (frets - 1),
+    );
+
+    final line = Paint()
+      ..color = color
+      ..strokeWidth = side * 0.018
+      ..strokeCap = StrokeCap.round;
+
+    for (final x in xs) {
+      canvas.drawLine(Offset(x, inner.top), Offset(x, inner.bottom), line);
+    }
+    for (final y in ys) {
+      canvas.drawLine(Offset(inner.left, y), Offset(inner.right, y), line);
+    }
+
+    final dot = Paint()..color = color;
+    final r = side * 0.052;
+    for (final c in [
+      Offset(xs[1], ys[1]),
+      Offset(xs[2], ys[0]),
+      Offset(xs[3], ys[1]),
+    ]) {
+      canvas.drawCircle(c, r, dot);
+    }
+
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _StagePainter old) =>
+      old.t != t || old.scheme != scheme;
+}
