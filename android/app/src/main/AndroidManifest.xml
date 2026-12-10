@@ -1,4 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- El micrófono: es el núcleo de la app (afinador y, más adelante,
+         detección de notas y acordes). Se pide en caliente la primera vez. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <application
         android:label="Acordia"
         android:name="${applicationName}"

@@ -23,6 +23,13 @@ void main() {
     expect(find.text('¿Qué practicamos hoy?'), findsOneWidget);
     expect(find.text('Canciones'), findsOneWidget);
     expect(find.text('Entrenador de acordes'), findsOneWidget);
+    expect(find.text('Afinador'), findsOneWidget);
+    // La lista es perezosa: hay que bajar hasta la última tarjeta.
+    await tester.scrollUntilVisible(
+      find.text('Tu progreso'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Tu progreso'), findsOneWidget);
   });
 

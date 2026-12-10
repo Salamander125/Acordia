@@ -5,6 +5,7 @@ import '../theme/app_theme.dart';
 import '../widgets/app_background.dart';
 import '../widgets/brand_mark.dart';
 import '../widgets/fade_in.dart';
+import 'tuner_screen.dart';
 
 /// Pantalla de inicio: la cara de la app. La marca se dibuja a sí misma, un
 /// saludo según la hora del día le da un tono cercano y debajo están los
@@ -87,8 +88,23 @@ class HomeScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 14),
+                  FadeIn(
+                    delay: const Duration(milliseconds: 380),
+                    child: _ActionCard(
+                      icon: Icons.graphic_eq_rounded,
+                      title: 'Afinador',
+                      subtitle: 'Afina de oído con el micro. En pruebas.',
+                      gradient: AppTheme.toolSkin.gradient,
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const TunerScreen(),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
                   const FadeIn(
-                    delay: Duration(milliseconds: 380),
+                    delay: Duration(milliseconds: 450),
                     child: _ActionCard(
                       icon: Icons.insights_rounded,
                       title: 'Tu progreso',

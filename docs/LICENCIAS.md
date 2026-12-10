@@ -50,6 +50,22 @@ secundarias". No es AGPL. Además entra solo por `file_picker_linux`, así que
 **ni siquiera se empaqueta en móvil**. No hay problema, pero conviene saberlo
 para no asustarse la próxima vez.
 
+### Audio: captura y detección de tono (Árbol 7) — ✅ ambos BSD-3-Clause
+
+Para la función base (afinador y, más adelante, detección de notas y acordes):
+
+| Paquete | Versión | Licencia | Para qué |
+|---|---|---|---|
+| `record` | 7.2.0 | BSD-3-Clause | Captura del micro en crudo (PCM16 en streaming). Permite pedir `AndroidAudioSource.unprocessed`, que es justo lo que hace falta para que Android no "limpie" el sonido. |
+| `pitch_detector_dart` | 0.0.7 | BSD-3-Clause | Detección de tono (algoritmo YIN) en Dart puro, sin código nativo. |
+
+Leídos sus ficheros de licencia directamente de la caché de pub: los dos son
+BSD-3-Clause, sin copyleft. Se pueden usar, publicar y vender; solo obligan a
+conservar el aviso de copyright, que la pantalla de licencias ya recoge.
+
+Con esto queda resuelto el ⚠️ que había pendiente sobre "el paquete de captura
+de audio que se elija".
+
 **Obligación:** incluir una pantalla de licencias. Flutter la trae hecha con
 `showLicensePage()` y recoge automáticamente las de todos los paquetes. Es
 media hora de trabajo y cubre casi todo lo de arriba.
@@ -244,9 +260,8 @@ el proyecto.
 - ⚠️ Condiciones de los volcados de MusicBrainz: se reparten en paquetes CC0
       y no-CC0, pero no está confirmado si sus condiciones difieren de las de
       la API. Solo importa si algún día se replantea la búsqueda.
-- ⚠️ Licencia del paquete de captura de audio que se elija en el Árbol 6
-      (`record` u otro). **Comprobarla antes de adoptarlo**, igual que se ha
-      hecho con el resto.
+- ✅ ~~Licencia del paquete de captura de audio~~: resuelto. `record` y
+      `pitch_detector_dart`, los dos BSD-3-Clause (ver sección 2).
 
 ---
 

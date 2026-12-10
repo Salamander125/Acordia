@@ -100,6 +100,14 @@ class AppTheme {
     gradient: [Color(0xFFFF9F52), Color(0xFFE8743C), Color(0xFFC9541F)],
   );
 
+  /// Herramientas (afinador, metrónomo…): el verde agua que se reservó a
+  /// propósito, para que no se confundan con ningún instrumento.
+  static const InstrumentSkin toolSkin = InstrumentSkin(
+    base: Color(0xFF2F9FB5),
+    onBase: Color(0xFFFFFFFF),
+    gradient: [Color(0xFF5FE0D4), Color(0xFF3FC9BC), Color(0xFF2F9FB5)],
+  );
+
   /// Todas las pieles, por nombre, para recorrerlas sin listarlas a mano:
   /// tests de contraste, pantallas de ajustes, leyendas de color.
   static const Map<String, InstrumentSkin> skins = {
