@@ -1,0 +1,1067 @@
+part of 'chords_setup_screen.dart';
+
+// Widgets de presentacion del asistente, en su propio archivo para que
+// chords_setup_screen.dart se quede con la logica del flujo. Es un `part`:
+// comparte los imports e identificadores privados de la libreria, asi que
+// las clases siguen siendo privadas y no cambia nada de fuera.
+
+// =============================================================================
+// Armazón de un paso
+// =============================================================================
+
+/// Encabezado + contenido de un paso, centrado y con un ancho máximo para que
+/// en pantallas anchas no se estire sin control.
+class _StepLayout extends StatelessWidget {
+  const _StepLayout({
+    required this.title,
+    required this.subtitle,
+    required this.child,
+    this.maxWidth = 900,
+    this.scrollable = true,
+  });
+
+  final String title;
+  final String subtitle;
+  final Widget child;
+  final double maxWidth;
+
+  /// Con scroll, el contenido crece y la pantalla se desplaza (pasos de lista).
+  /// Sin scroll, el contenido recibe la altura que queda y la llena: lo que
+  /// necesita el paso de modos para paginar en horizontal sin scroll vertical.
+  final bool scrollable;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final header = [
+      Text(title, style: theme.textTheme.headlineMedium),
+      const SizedBox(height: 6),
+      Text(subtitle, style: theme.textTheme.bodyMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          )),
+      const SizedBox(height: 24),
+    ];
+
+    final body = Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ...header,
+            if (scrollable) child else Expanded(child: child),
+          ],
+        ),
+      ),
+    );
+
+    if (!scrollable) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(24, 10, 24, 24),
+        child: body,
+      );
+    }
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(24, 10, 24, 24),
+      child: body,
+    );
+  }
+}
+
+/// Rejilla de tarjetas de dos columnas que **pasa de página** en vez de hacer
+/// scroll cuando no caben todas.
+///
+/// Con pocos modos es una sola página; cuando se multipliquen, el usuario
+/// desliza entre páginas en lugar de arrastrar una lista infinita de tarjetas
+/// grandes, que es más incómodo. Cada página mide sus celdas para que las dos
+/// filas entren justas, sin scroll vertical dentro de la página.
+class _PagedCardGrid extends StatefulWidget {
+  const _PagedCardGrid({required this.cards});
+
+  final List<Widget> cards;
+
+  @override
+  State<_PagedCardGrid> createState() => _PagedCardGridState();
+}
+
+class _PagedCardGridState extends State<_PagedCardGrid> {
+  final PageController _controller = PageController();
+  int _page = 0;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+
+    // Siempre dos columnas (es el requisito). Las filas se adaptan a la altura:
+    // donde hay sitio, dos filas por página; en pantallas muy bajas (o con la
+    // letra del sistema muy grande), una sola, y entonces hay más páginas. Así
+    // la tarjeta nunca se queda sin su alto mínimo ni desborda.
+    return LayoutBuilder(
+      builder: (context, outer) {
+        const cols = 2;
+        const gap = 14.0;
+        final rows = outer.maxHeight >= 360 ? 2 : 1;
+        final perPage = cols * rows;
+        final pageCount = (widget.cards.length / perPage).ceil();
+
+        return Column(
+          children: [
+            Expanded(
+              child: PageView.builder(
+                controller: _controller,
+                itemCount: pageCount,
+                onPageChanged: (p) {
+                  setState(() => _page = p);
+                  HapticFeedback.selectionClick();
+                },
+                itemBuilder: (context, page) {
+                  final start = page * perPage;
+                  final items = widget.cards.sublist(
+                    start,
+                    math.min(start + perPage, widget.cards.length),
+                  );
+                  return LayoutBuilder(
+                    builder: (context, c) {
+                      final cw = (c.maxWidth - gap * (cols - 1)) / cols;
+                      // Un píxel de margen para que el redondeo nunca desborde
+                      // la rejilla, que no hace scroll.
+                      final ch = (c.maxHeight - gap * (rows - 1) - 1) / rows;
+                      final ratio = ch > 0 ? cw / ch : 0.8;
+                      return GridView.count(
+                        crossAxisCount: cols,
+                        childAspectRatio: ratio,
+                        mainAxisSpacing: gap,
+                        crossAxisSpacing: gap,
+                        physics: const NeverScrollableScrollPhysics(),
+                        children: items,
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+            if (pageCount > 1)
+              Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    for (var i = 0; i < pageCount; i++)
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 240),
+                        curve: Curves.easeOut,
+                        margin: const EdgeInsets.symmetric(horizontal: 4),
+                        width: i == _page ? 22 : 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: i == _page
+                              ? scheme.primary
+                              : scheme.outlineVariant,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Barra de progreso del flujo: tres hitos unidos por una línea que se va
+/// tiñendo. Los ya hechos llevan un check y se puede volver a cualquiera.
+class _StepBar extends StatelessWidget {
+  const _StepBar({required this.current, required this.onTap});
+
+  final int current;
+  final ValueChanged<int> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 4, 24, 18),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // En un móvil los tres nombres no caben de ninguna manera: los
+              // números se quedan en la barra y el nombre del paso en el que
+              // estás baja debajo, que es el único que importa ahora mismo.
+              final compact = constraints.maxWidth < 440;
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      for (var i = 0; i < _Step.values.length; i++) ...[
+                        _StepDot(
+                          index: i,
+                          label: _Step.values[i].label,
+                          showLabel: !compact,
+                          state: i < current
+                              ? _DotState.done
+                              : i == current
+                                  ? _DotState.current
+                                  : _DotState.todo,
+                          onTap: () => onTap(i),
+                        ),
+                        if (i != _Step.values.length - 1)
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 280),
+                                height: 2,
+                                color: i < current
+                                    ? scheme.primary.withValues(alpha: 0.7)
+                                    : scheme.outlineVariant,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ],
+                  ),
+                  if (compact) ...[
+                    const SizedBox(height: 10),
+                    // Cambia con una disolución corta, para que se note que
+                    // has pasado de paso sin dar un salto brusco.
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 260),
+                      child: Text(
+                        _Step.values[current].label,
+                        key: ValueKey(current),
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: scheme.primary,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+enum _DotState { done, current, todo }
+
+class _StepDot extends StatelessWidget {
+  const _StepDot({
+    required this.index,
+    required this.label,
+    required this.state,
+    required this.onTap,
+    this.showLabel = true,
+  });
+
+  final int index;
+  final String label;
+  final _DotState state;
+  final VoidCallback onTap;
+
+  /// En móvil se apaga: el nombre del paso se muestra una sola vez debajo.
+  final bool showLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final active = state != _DotState.todo;
+    final color = active ? scheme.primary : scheme.onSurfaceVariant;
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        // Sin etiqueta el punto se queda pequeño para un dedo, así que el
+        // relleno vertical compensa hasta los 48 px de zona de toque.
+        padding: EdgeInsets.symmetric(horizontal: 8, vertical: showLabel ? 6 : 10),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 240),
+              width: 28,
+              height: 28,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: state == _DotState.current
+                    ? scheme.primary
+                    : Colors.transparent,
+                border: Border.all(
+                  color: active ? scheme.primary : scheme.outlineVariant,
+                  width: 2,
+                ),
+              ),
+              child: state == _DotState.done
+                  ? Icon(Icons.check_rounded, size: 16, color: scheme.primary)
+                  : Text(
+                      '${index + 1}',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: state == _DotState.current
+                            ? scheme.onPrimary
+                            : scheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+            ),
+            if (showLabel) ...[
+              const SizedBox(width: 9),
+              Text(
+                label,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: color,
+                  fontWeight: state == _DotState.current
+                      ? FontWeight.w800
+                      : FontWeight.w600,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Pie del flujo: atrás a la izquierda y, a la derecha, "Siguiente" o el botón
+/// grande de "Empezar" con el recuento encima.
+class _Footer extends StatelessWidget {
+  const _Footer({
+    required this.step,
+    required this.count,
+    required this.onBack,
+    required this.onNext,
+    required this.onStart,
+  });
+
+  final int step;
+  final int count;
+  final VoidCallback? onBack;
+  final VoidCallback onNext;
+  final VoidCallback? onStart;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final last = step == _Step.values.length - 1;
+    final canStart = onStart != null;
+
+    final back = onBack == null
+        ? const SizedBox(width: 108)
+        : SizedBox(
+            width: 108,
+            child: Pressable(
+              onTap: onBack,
+              depth: 4,
+              borderRadius: 14,
+              color: scheme.surfaceContainerLow,
+              border: Border.all(color: scheme.outlineVariant, width: 1),
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.arrow_back_rounded,
+                      size: 18, color: scheme.onSurfaceVariant),
+                  const SizedBox(width: 6),
+                  Text('Atrás', style: theme.textTheme.labelLarge),
+                ],
+              ),
+            ),
+          );
+
+    final primary = last
+        ? Pressable(
+            onTap: onStart,
+            depth: canStart ? 6 : 0,
+            borderRadius: 16,
+            color: canStart ? scheme.primary : scheme.surfaceContainerHigh,
+            edgeColor:
+                canStart ? Pressable.darken(scheme.primary, 0.32) : null,
+            padding: const EdgeInsets.symmetric(vertical: 17),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.play_arrow_rounded,
+                  color: canStart ? scheme.onPrimary : scheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 8),
+                // Flexible, no Text suelto: en una pantalla estrecha el rótulo
+                // se recorta antes que reventar la fila.
+                Flexible(
+                  child: Text(
+                  'Empezar',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontSize: 17,
+                    letterSpacing: 0.2,
+                    color:
+                        canStart ? scheme.onPrimary : scheme.onSurfaceVariant,
+                  ),
+                  ),
+                ),
+              ],
+            ),
+          )
+        : Pressable(
+            onTap: onNext,
+            depth: 5,
+            borderRadius: 14,
+            color: scheme.primary,
+            edgeColor: Pressable.darken(scheme.primary, 0.32),
+            // 26 px de relleno a cada lado se comen el ancho cuando el botón
+            // se estira en un móvil; 18 deja sitio y se sigue viendo holgado.
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Flexible por si el usuario tiene el tamaño de letra del
+                // sistema muy grande: el rótulo se recorta, no rompe la fila.
+                Flexible(
+                  child: Text(
+                    'Siguiente',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: scheme.onPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Icon(Icons.arrow_forward_rounded,
+                    size: 18, color: scheme.onPrimary),
+              ],
+            ),
+          );
+
+    return SafeArea(
+      top: false,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(24, 14, 24, 16),
+        decoration: BoxDecoration(
+          color: scheme.surface.withValues(alpha: 0.72),
+          border: Border(
+            top: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+          ),
+        ),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 980),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (last) ...[
+                  Text(
+                    count == 0
+                        ? 'Elige al menos una categoría con acordes.'
+                        : '$count acordes en tu selección',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    // "Atrás" son 108 px fijos y el otro botón va a su ancho
+                    // natural: juntos no caben en un móvil. En estrecho el
+                    // principal se estira, que además es lo que uno quiere
+                    // tener debajo del pulgar.
+                    final estirar = last || constraints.maxWidth < 420;
+                    return Row(
+                      children: [
+                        back,
+                        const SizedBox(width: 14),
+                        if (estirar)
+                          Expanded(child: primary)
+                        else ...[
+                          const Spacer(),
+                          primary,
+                        ],
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// =============================================================================
+// Tarjetas
+// =============================================================================
+
+/// Marca de selección redonda, con rebote al aparecer.
+/// Tarjeta grande de instrumento, con el número de acordes disponibles.
+class _InstrumentCard extends StatelessWidget {
+  const _InstrumentCard({
+    required this.instrument,
+    required this.selected,
+    required this.available,
+    required this.onTap,
+  });
+
+  final PracticeInstrument instrument;
+  final bool selected;
+  final int available;
+  final VoidCallback onTap;
+
+  static const Map<PracticeInstrument, IconData> _icons = {
+    PracticeInstrument.guitarra: Icons.music_note_rounded,
+    PracticeInstrument.piano: Icons.piano_rounded,
+  };
+
+  static const Map<PracticeInstrument, String> _detail = {
+    PracticeInstrument.guitarra: 'Diagramas de mástil con digitación y cejillas',
+    PracticeInstrument.piano: 'Las teclas que pisas, con el dedo de cada una',
+  };
+
+  /// El color propio del instrumento: tiñe la tarjeta entera, no solo el icono.
+  InstrumentSkin get _skin => AppTheme.skinOf(instrument);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    return SelectableCard(
+      selected: selected,
+      onTap: onTap,
+      accent: _skin.base,
+      depth: 6,
+      borderRadius: 22,
+      tintAmount: 0.14,
+      edgeDarken: 0.42,
+      padding: const EdgeInsets.fromLTRB(22, 26, 22, 22),
+      child: Column(
+        children: [
+          Align(
+            alignment: Alignment.topRight,
+            child: SelectionCheck(selected: selected, size: 24, color: _skin.base),
+          ),
+          Container(
+            width: 76,
+            height: 76,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: _skin.gradient,
+              ),
+              borderRadius: BorderRadius.circular(24),
+              boxShadow: [
+                BoxShadow(
+                  color: _skin.base.withValues(alpha: 0.38),
+                  blurRadius: 20,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Icon(_icons[instrument], size: 38, color: _skin.onBase),
+          ),
+          const SizedBox(height: 16),
+          Text(instrument.label, style: theme.textTheme.headlineSmall),
+          const SizedBox(height: 6),
+          Text(
+            _detail[instrument]!,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: selected
+                  ? _skin.base.withValues(alpha: 0.18)
+                  : scheme.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              '$available acordes',
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: selected ? _skin.base : scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Tarjeta de modo de práctica, con ilustración propia arriba: la carta que
+/// eliges como quien elige modo de juego.
+class _ModeCard extends StatelessWidget {
+  const _ModeCard({
+    required this.mode,
+    required this.selected,
+    required this.detail,
+    required this.onTap,
+    this.compact = false,
+  });
+
+  final PracticeMode mode;
+  final bool selected;
+  final String detail;
+  final VoidCallback onTap;
+
+  /// Compacta: para la rejilla de dos columnas del móvil. La ilustración se
+  /// reescala (ocupa el hueco que quede) y el texto se recorta a lo esencial.
+  final bool compact;
+
+  static const Map<PracticeMode, List<Color>> _gradients = {
+    PracticeMode.descubrimiento: AppTheme.coolGradient,
+    PracticeMode.contrarreloj: [Color(0xFFFFC94D), Color(0xFFF5A524)],
+    PracticeMode.hastaAcertar: [Color(0xFFE8743C), Color(0xFFC2410C)],
+  };
+
+  static const Map<PracticeMode, IconData> _detailIcons = {
+    PracticeMode.descubrimiento: Icons.explore_rounded,
+    PracticeMode.contrarreloj: Icons.timer_rounded,
+    PracticeMode.hastaAcertar: Icons.verified_rounded,
+  };
+
+  /// La ilustración con su insignia "ELEGIDO": el mismo motivo a los dos
+  /// tamaños, solo cambia la caja donde vive (alta fija o la que sobra).
+  Widget _art(ThemeData theme, List<Color> gradient) {
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: CustomPaint(
+            painter: _ModeArtPainter(mode: mode, colors: gradient),
+          ),
+        ),
+        Positioned(
+          top: compact ? 8 : 12,
+          right: compact ? 8 : 12,
+          child: AnimatedScale(
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.elasticOut,
+            scale: selected ? 1 : 0,
+            child: Container(
+              padding: EdgeInsets.symmetric(
+                  horizontal: compact ? 8 : 10, vertical: compact ? 3 : 5),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                'ELEGIDO',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontSize: compact ? 9 : null,
+                  color: gradient.last,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final gradient = _gradients[mode]!;
+
+    return SelectableCard(
+      selected: selected,
+      onTap: onTap,
+      depth: 6,
+      borderRadius: compact ? 20 : 22,
+      tintAmount: 0.08,
+      padding: EdgeInsets.zero,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(compact ? 17 : 19),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
+          children: [
+            // Alta fija en grande; en compacto se queda con el hueco que sobre
+            // tras el texto, así la tarjeta llena su celda sin desbordar.
+            if (compact)
+              Expanded(child: _art(theme, gradient))
+            else
+              SizedBox(height: 132, child: _art(theme, gradient)),
+            Padding(
+              padding: compact
+                  ? const EdgeInsets.fromLTRB(12, 10, 12, 11)
+                  : const EdgeInsets.fromLTRB(18, 16, 18, 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    mode.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: compact
+                        ? theme.textTheme.titleSmall
+                        : theme.textTheme.titleLarge,
+                  ),
+                  // La descripción larga solo en grande: en compacto el detalle
+                  // de abajo ya dice lo justo y la tarjeta se mantiene baja.
+                  if (!compact) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      mode.description,
+                      style: theme.textTheme.bodySmall?.copyWith(height: 1.35),
+                    ),
+                  ],
+                  SizedBox(height: compact ? 5 : 14),
+                  Row(
+                    children: [
+                      Icon(_detailIcons[mode],
+                          size: compact ? 13 : 15, color: gradient.last),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          detail,
+                          maxLines: compact ? 2 : 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: (compact
+                                  ? theme.textTheme.labelSmall
+                                  : theme.textTheme.labelMedium)
+                              ?.copyWith(color: scheme.onSurfaceVariant),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// La ilustración de cada modo: un degradado con un motivo propio dibujado
+/// encima (brújula, reloj o diana), más la trama de cuerdas de la marca.
+class _ModeArtPainter extends CustomPainter {
+  _ModeArtPainter({required this.mode, required this.colors});
+
+  final PracticeMode mode;
+  final List<Color> colors;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: colors,
+        ).createShader(rect),
+    );
+
+    // Trama de cuerdas, como en el fondo de la app.
+    final strings = Paint()
+      ..color = Colors.white.withValues(alpha: 0.07)
+      ..strokeWidth = 1.2;
+    for (var i = 0; i < 6; i++) {
+      final x = size.width * (i + 0.5) / 6;
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), strings);
+    }
+
+    final center = Offset(size.width * 0.78, size.height * 0.56);
+    final r = size.height * 0.40;
+
+    switch (mode) {
+      case PracticeMode.descubrimiento:
+        _paintCompass(canvas, center, r);
+      case PracticeMode.contrarreloj:
+        _paintClock(canvas, center, r);
+      case PracticeMode.hastaAcertar:
+        _paintTarget(canvas, center, r);
+    }
+  }
+
+  /// Ondas que se expanden y un rastro de puntos: explorar.
+  void _paintCompass(Canvas canvas, Offset center, double r) {
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.4;
+    for (var i = 0; i < 4; i++) {
+      stroke.color = Colors.white.withValues(alpha: 0.26 - i * 0.05);
+      canvas.drawCircle(center, r * (0.42 + i * 0.26), stroke);
+    }
+    final dot = Paint()..color = Colors.white.withValues(alpha: 0.85);
+    canvas.drawCircle(center, r * 0.16, dot);
+    for (var i = 1; i <= 3; i++) {
+      canvas.drawCircle(
+        center.translate(-r * 0.75 * i, r * 0.30 * i),
+        r * 0.085,
+        Paint()..color = Colors.white.withValues(alpha: 0.38 - i * 0.07),
+      );
+    }
+  }
+
+  /// Un reloj con marcas y la aguja a media vuelta: el tiempo corriendo.
+  void _paintClock(Canvas canvas, Offset center, double r) {
+    final ring = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..color = Colors.white.withValues(alpha: 0.30);
+    canvas.drawCircle(center, r, ring);
+
+    final sweep = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 7
+      ..strokeCap = StrokeCap.round
+      ..color = Colors.white.withValues(alpha: 0.55);
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: r),
+      -math.pi / 2,
+      math.pi * 1.25,
+      false,
+      sweep,
+    );
+
+    final tick = Paint()
+      ..strokeWidth = 2.2
+      ..strokeCap = StrokeCap.round
+      ..color = Colors.white.withValues(alpha: 0.35);
+    for (var i = 0; i < 12; i++) {
+      final a = i * math.pi / 6;
+      final outer = center + Offset(math.cos(a), math.sin(a)) * (r * 1.22);
+      final inner = center + Offset(math.cos(a), math.sin(a)) * (r * 1.10);
+      canvas.drawLine(inner, outer, tick);
+    }
+
+    final hand = Paint()
+      ..strokeWidth = 3.4
+      ..strokeCap = StrokeCap.round
+      ..color = Colors.white.withValues(alpha: 0.9);
+    canvas.drawLine(
+      center,
+      center + Offset(math.cos(-math.pi / 3), math.sin(-math.pi / 3)) * r * 0.78,
+      hand,
+    );
+    canvas.drawCircle(center, r * 0.10, Paint()..color = Colors.white);
+  }
+
+  /// Una diana con el check dentro: no pasas hasta acertar.
+  void _paintTarget(Canvas canvas, Offset center, double r) {
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.2;
+    for (var i = 0; i < 3; i++) {
+      stroke.color = Colors.white.withValues(alpha: 0.32 - i * 0.07);
+      canvas.drawCircle(center, r * (1 - i * 0.28), stroke);
+    }
+    final check = Path()
+      ..moveTo(center.dx - r * 0.30, center.dy)
+      ..lineTo(center.dx - r * 0.07, center.dy + r * 0.24)
+      ..lineTo(center.dx + r * 0.34, center.dy - r * 0.26);
+    canvas.drawPath(
+      check,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = Colors.white.withValues(alpha: 0.95),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _ModeArtPainter old) =>
+      old.mode != mode || old.colors != colors;
+}
+
+/// Tarjeta de familia de acordes, con cuántos acordes aporta.
+class _CategoryCard extends StatelessWidget {
+  const _CategoryCard({
+    required this.category,
+    required this.count,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final ChordCategory category;
+  final int count;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final empty = count == 0;
+
+    return SelectableCard(
+      selected: selected,
+      onTap: empty ? null : onTap,
+      depth: 5,
+      borderRadius: 18,
+      edgeDarken: 0.36,
+      padding: const EdgeInsets.fromLTRB(16, 15, 14, 15),
+      child: Opacity(
+        opacity: empty ? 0.45 : 1,
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(category.label, style: theme.textTheme.titleSmall),
+                  const SizedBox(height: 3),
+                  Text(
+                    empty ? 'Sin acordes aquí' : '$count acordes',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: selected
+                          ? scheme.primary
+                          : scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            SelectionCheck(selected: selected, size: 24),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Opción de sí/no como tarjeta pulsable entera.
+class _OptionTile extends StatelessWidget {
+  const _OptionTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Pressable(
+      onTap: () => onChanged(!value),
+      depth: 4,
+      borderRadius: 18,
+      color: scheme.surfaceContainerLow,
+      border: Border.all(
+        color: value ? scheme.primary : scheme.outlineVariant,
+        width: value ? 2 : 1,
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: value ? scheme.primary : scheme.onSurfaceVariant),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: theme.textTheme.titleSmall),
+                const SizedBox(height: 2),
+                Text(subtitle, style: theme.textTheme.bodySmall),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          IgnorePointer(child: Switch(value: value, onChanged: onChanged)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Segundos por acorde (solo en contrarreloj).
+class _SecondsCard extends StatelessWidget {
+  const _SecondsCard({required this.seconds, required this.onChanged});
+
+  final int seconds;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 13, 16, 8),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: scheme.outlineVariant, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.timer_rounded, size: 19, color: scheme.primary),
+              const SizedBox(width: 9),
+              Flexible(
+                child: Text(
+                  'Tiempo por acorde',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '$seconds s',
+                style: theme.textTheme.titleLarge?.copyWith(
+                  color: scheme.primary,
+                ),
+              ),
+            ],
+          ),
+          Slider(
+            min: 3,
+            max: 20,
+            divisions: 17,
+            value: seconds.toDouble(),
+            label: '$seconds s',
+            onChanged: (v) => onChanged(v.round()),
+          ),
+        ],
+      ),
+    );
+  }
+}
