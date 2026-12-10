@@ -107,16 +107,27 @@ class _AppBackgroundState extends State<AppBackground>
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    // Toda la paleta del fondo sale de la extensión del tema, así que cuando una
+    // pantalla se envuelve en el Theme de un instrumento, el fondo se tiñe solo.
+    final colors = AppColors.of(context);
     return DecoratedBox(
-      decoration: BoxDecoration(gradient: AppTheme.backgroundGradient(scheme)),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: colors.backgroundGradient,
+        ),
+      ),
       child: Stack(
         children: [
           // Capa quieta: una sola pintura en toda la vida de la pantalla.
           Positioned.fill(
             child: RepaintBoundary(
               child: IgnorePointer(
-                child: CustomPaint(painter: _TexturePainter(scheme: scheme)),
+                child: CustomPaint(
+                  painter: _TexturePainter(texture: colors.texture),
+                ),
               ),
             ),
           ),
@@ -125,16 +136,18 @@ class _AppBackgroundState extends State<AppBackground>
             child: RepaintBoundary(
               child: IgnorePointer(
                 child: CustomPaint(
-                  painter: _LightsPainter(phase: _phase, scheme: scheme),
+                  painter: _LightsPainter(
+                    phase: _phase,
+                    glow: colors.glow,
+                    dark: dark,
+                  ),
                 ),
               ),
             ),
           ),
           Positioned.fill(
             child: RepaintBoundary(
-              child: GrainOverlay(
-                opacity: scheme.brightness == Brightness.dark ? 1.0 : 0.6,
-              ),
+              child: GrainOverlay(opacity: dark ? 1.0 : 0.6),
             ),
           ),
           Positioned.fill(child: widget.child),
@@ -146,16 +159,18 @@ class _AppBackgroundState extends State<AppBackground>
 
 /// Los tres focos de escenario que derivan. La única capa que se mueve.
 class _LightsPainter extends CustomPainter {
-  _LightsPainter({required this.phase, required this.scheme})
+  _LightsPainter({required this.phase, required this.glow, required this.dark})
       : super(repaint: phase);
 
   /// Fase de la animación, 0 → 1 y vuelta a empezar.
   final ValueListenable<double> phase;
-  final ColorScheme scheme;
+
+  /// Los tres colores de los focos, en orden.
+  final List<Color> glow;
+  final bool dark;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final dark = scheme.brightness == Brightness.dark;
     final a = phase.value * 2 * math.pi;
     final short = size.shortestSide;
 
@@ -176,21 +191,21 @@ class _LightsPainter extends CustomPainter {
     // Tres focos en órbitas con periodos distintos: el conjunto no se repite
     // en todo el ciclo, así que el fondo respira.
     light(
-      AppTheme.amber,
+      glow[0],
       0.18 + 0.12 * math.sin(a),
       0.10 + 0.09 * math.cos(a * 0.8),
       short * 0.78,
       dark ? 0.17 : 0.11,
     );
     light(
-      AppTheme.copper,
+      glow[1],
       0.88 + 0.10 * math.sin(a * 0.7 + 1.2),
       0.80 + 0.10 * math.cos(a * 1.1),
       short * 0.72,
       dark ? 0.13 : 0.09,
     );
     light(
-      AppTheme.teal,
+      glow[2],
       0.66 + 0.18 * math.sin(a * 1.3 + 2.4),
       0.34 + 0.15 * math.cos(a * 0.6 + 0.5),
       short * 0.62,
@@ -199,16 +214,18 @@ class _LightsPainter extends CustomPainter {
   }
 
   /// La fase ya dispara el repintado por [CustomPainter.repaint]; aquí solo
-  /// queda reaccionar a un cambio de tema.
+  /// queda reaccionar a un cambio de paleta (de instrumento o de tema).
   @override
-  bool shouldRepaint(covariant _LightsPainter old) => old.scheme != scheme;
+  bool shouldRepaint(covariant _LightsPainter old) =>
+      old.dark != dark || !listEquals(old.glow, glow);
 }
 
 /// Cuerdas y marca de agua: la capa que nunca se mueve.
 class _TexturePainter extends CustomPainter {
-  const _TexturePainter({required this.scheme});
+  const _TexturePainter({required this.texture});
 
-  final ColorScheme scheme;
+  /// Color de las cuerdas y la marca de agua.
+  final Color texture;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -218,7 +235,7 @@ class _TexturePainter extends CustomPainter {
 
   /// Seis cuerdas verticales que se desvanecen hacia abajo.
   void _paintStrings(Canvas canvas, Size size) {
-    final color = AppTheme.texture(scheme);
+    final color = texture;
     final paint = Paint()
       ..strokeWidth = 1.2
       ..shader = LinearGradient(
@@ -237,7 +254,7 @@ class _TexturePainter extends CustomPainter {
   /// El motivo del logo (el Fa con cejilla) como marca de agua
   /// grande, girada, en la esquina inferior derecha.
   void _paintWatermark(Canvas canvas, Size size) {
-    final base = AppTheme.texture(scheme);
+    final base = texture;
     final color = base.withValues(alpha: base.a * 1.6);
     final side = size.shortestSide * 0.62;
 
@@ -298,5 +315,5 @@ class _TexturePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _TexturePainter old) => old.scheme != scheme;
+  bool shouldRepaint(covariant _TexturePainter old) => old.texture != texture;
 }

@@ -296,12 +296,24 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Toda la pantalla de práctica se tiñe del color del instrumento: el Theme
+    // cambia el `primary` y la paleta del fondo, y como fondo, barra, botones y
+    // acentos leen del tema, se re-tiñen solos sin que ningún widget sepa de qué
+    // instrumento se trata. Al salir de la ruta, vuelve el tema de la casa.
+    //
     // El fondo envuelve al Scaffold en vez de ir dentro del body. Metido en el
     // body solo pinta por debajo de la barra superior, y como el Scaffold es
     // transparente, la franja de la barra enseñaba lo que hubiera detrás: en el
     // armazón, su fondo; abierta como ruta propia, negro con el título encima
     // sin contraste. Envolviendo, el degradado es continuo de arriba abajo.
-    return AppBackground(
+    return AnimatedTheme(
+      data: AppTheme.themeFor(
+        skin: AppTheme.skinOf(_s.instrument),
+        brightness: Theme.of(context).brightness,
+      ),
+      duration: const Duration(milliseconds: 420),
+      curve: Curves.easeOutCubic,
+      child: AppBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(title: Text(_s.mode.label)),
@@ -315,6 +327,7 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
                   ),
                 ],
               ),
+      ),
       ),
     );
   }

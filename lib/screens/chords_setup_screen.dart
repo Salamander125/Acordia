@@ -156,10 +156,22 @@ class _ChordsSetupScreenState extends State<ChordsSetupScreen> {
             ? const Center(child: CircularProgressIndicator())
             : _buildFlow(context);
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(title: const Text('Acordes')),
-      body: AppBackground(child: content),
+    // El asistente se tiñe del instrumento elegido: en cuanto tocas una tarjeta
+    // en el paso 1, todo —fondo, barra, acentos— pasa a su color, porque cambia
+    // el Theme y los widgets leen de él. Mientras no has elegido, es el ámbar de
+    // la casa (el instrumento por defecto es la guitarra, que ya es ámbar).
+    return AnimatedTheme(
+      data: AppTheme.themeFor(
+        skin: AppTheme.skinOf(_settings.instrument),
+        brightness: Theme.of(context).brightness,
+      ),
+      duration: const Duration(milliseconds: 420),
+      curve: Curves.easeOutCubic,
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(title: const Text('Acordes')),
+        body: AppBackground(child: content),
+      ),
     );
   }
 

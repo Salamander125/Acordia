@@ -202,30 +202,25 @@ class AppTheme {
   // Fondos
   // ---------------------------------------------------------------------------
 
-  /// Degradado base de las pantallas, templado según el tema.
-  static LinearGradient backgroundGradient(ColorScheme scheme) {
-    final dark = scheme.brightness == Brightness.dark;
-    return LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: dark
-          ? [
-              const Color(0xFF1A1512),
-              const Color(0xFF13100E),
-              const Color(0xFF191310),
-            ]
-          : [
-              const Color(0xFFFFFBF5),
-              const Color(0xFFFBF5EC),
-              const Color(0xFFF7EFE3),
-            ],
-    );
-  }
+  /// Madera/tinta del fondo, oscura y clara. La fuente única de la que sale el
+  /// degradado de pantalla; cuando hay instrumento activo se tiñe hacia su color
+  /// en [AppColors.forSkin], pero siempre parte de aquí.
+  static const List<Color> _woodDark = [
+    Color(0xFF1A1512),
+    Color(0xFF13100E),
+    Color(0xFF191310),
+  ];
+  static const List<Color> _woodLight = [
+    Color(0xFFFFFBF5),
+    Color(0xFFFBF5EC),
+    Color(0xFFF7EFE3),
+  ];
 
-  /// Color de las tramas (trastes, pentagramas) que texturizan los fondos.
-  static Color texture(ColorScheme scheme) => scheme.brightness == Brightness.dark
-      ? Colors.white.withValues(alpha: 0.030)
-      : const Color(0xFF6B4A1E).withValues(alpha: 0.045);
+  /// Color de las tramas (cuerdas, pentagramas) que texturizan los fondos.
+  static Color _textureColor(Brightness brightness) =>
+      brightness == Brightness.dark
+          ? Colors.white.withValues(alpha: 0.030)
+          : const Color(0xFF6B4A1E).withValues(alpha: 0.045);
 
   // ---------------------------------------------------------------------------
   // Tipografía
@@ -284,16 +279,40 @@ class AppTheme {
   // Temas
   // ---------------------------------------------------------------------------
 
-  static ThemeData light() => _build(_light);
-  static ThemeData dark() => _build(_dark);
+  static ThemeData light({InstrumentSkin? skin}) =>
+      themeFor(skin: skin, brightness: Brightness.light);
+  static ThemeData dark({InstrumentSkin? skin}) =>
+      themeFor(skin: skin, brightness: Brightness.dark);
 
-  static ThemeData _build(ColorScheme scheme) {
+  /// El tema de la app, opcionalmente teñido por el color de un instrumento.
+  ///
+  /// Con [skin] nulo es el tema de la casa (ámbar). Con una piel, el `primary`
+  /// pasa a ser su color y el fondo se tiñe hacia él: como todo widget lee el
+  /// color del tema, envolver una pantalla en `Theme(data: themeFor(skin: ...))`
+  /// la re-tiñe entera sin tocar un solo widget. Esa es la fuente única.
+  static ThemeData themeFor({
+    InstrumentSkin? skin,
+    required Brightness brightness,
+  }) {
+    final base = brightness == Brightness.dark ? _dark : _light;
+    final scheme = skin == null
+        ? base
+        : base.copyWith(
+            primary: skin.base,
+            onPrimary: skin.onBase,
+            surfaceTint: skin.base,
+          );
+    return _build(scheme, skin: skin);
+  }
+
+  static ThemeData _build(ColorScheme scheme, {InstrumentSkin? skin}) {
     final text = _textTheme(scheme);
     final dark = scheme.brightness == Brightness.dark;
 
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
+      extensions: [AppColors.forSkin(skin, scheme.brightness)],
       scaffoldBackgroundColor: scheme.surface,
       fontFamily: bodyFont,
       textTheme: text,
@@ -564,4 +583,104 @@ class InstrumentSkin {
   /// [base] oscurecido, para el canto inferior de los botones táctiles.
   Color edge([double amount = 0.34]) =>
       Color.lerp(base, const Color(0xFF000000), amount)!;
+}
+
+/// Los colores propios de Acordia que **no** caben en un [ColorScheme] de
+/// Material: el degradado de fondo, la trama, los focos y el acento de marca.
+///
+/// Van dentro del [ThemeData] como extensión, así que viajan con cualquier
+/// `Theme(...)` que envuelva una pantalla. Gracias a eso, re-teñir toda la
+/// interfaz por instrumento es cambiar el tema una vez, no tocar cada widget:
+/// el fondo, la marca y los focos leen de aquí igual que los botones leen el
+/// `primary`. Una sola fuente de verdad para el color.
+class AppColors extends ThemeExtension<AppColors> {
+  const AppColors({
+    required this.backgroundGradient,
+    required this.texture,
+    required this.glow,
+    required this.accent,
+    required this.accentGradient,
+  });
+
+  /// Colores del degradado de pantalla (de esquina a esquina).
+  final List<Color> backgroundGradient;
+
+  /// Color de las cuerdas y la marca de agua del fondo.
+  final Color texture;
+
+  /// Los tres focos de escenario que derivan por el fondo.
+  final List<Color> glow;
+
+  /// El color protagonista: logotipo, insignias, acentos de marca.
+  final Color accent;
+
+  /// Degradado del acento, para iconos e insignias grandes.
+  final List<Color> accentGradient;
+
+  /// Deriva la paleta de un instrumento (o la de la casa si [skin] es nulo).
+  ///
+  /// La madera no se vuelve azul plano: se **tiñe** un pelín hacia el color del
+  /// instrumento, así un fondo de piano es madera con azul dentro, no una pared
+  /// azul. El verde agua se conserva como tercer foco, de contrapunto frío.
+  factory AppColors.forSkin(InstrumentSkin? skin, Brightness brightness) {
+    final dark = brightness == Brightness.dark;
+    final wood = dark ? AppTheme._woodDark : AppTheme._woodLight;
+    final texture = AppTheme._textureColor(brightness);
+
+    if (skin == null) {
+      return AppColors(
+        backgroundGradient: wood,
+        texture: texture,
+        glow: const [AppTheme.amber, AppTheme.copper, AppTheme.teal],
+        accent: AppTheme.amber,
+        accentGradient: AppTheme.brandGradient,
+      );
+    }
+    return AppColors(
+      backgroundGradient: [
+        for (final c in wood) Color.lerp(c, skin.base, dark ? 0.10 : 0.07)!,
+      ],
+      texture: texture,
+      glow: [skin.gradient.first, skin.base, AppTheme.teal],
+      accent: skin.base,
+      accentGradient: skin.gradient,
+    );
+  }
+
+  @override
+  AppColors copyWith({
+    List<Color>? backgroundGradient,
+    Color? texture,
+    List<Color>? glow,
+    Color? accent,
+    List<Color>? accentGradient,
+  }) {
+    return AppColors(
+      backgroundGradient: backgroundGradient ?? this.backgroundGradient,
+      texture: texture ?? this.texture,
+      glow: glow ?? this.glow,
+      accent: accent ?? this.accent,
+      accentGradient: accentGradient ?? this.accentGradient,
+    );
+  }
+
+  @override
+  AppColors lerp(ThemeExtension<AppColors>? other, double t) {
+    if (other is! AppColors) return this;
+    List<Color> lerpList(List<Color> a, List<Color> b) => [
+          for (var i = 0; i < a.length && i < b.length; i++)
+            Color.lerp(a[i], b[i], t)!,
+        ];
+    return AppColors(
+      backgroundGradient: lerpList(backgroundGradient, other.backgroundGradient),
+      texture: Color.lerp(texture, other.texture, t)!,
+      glow: lerpList(glow, other.glow),
+      accent: Color.lerp(accent, other.accent, t)!,
+      accentGradient: lerpList(accentGradient, other.accentGradient),
+    );
+  }
+
+  /// Atajo: la paleta de colores propia del tema actual.
+  static AppColors of(BuildContext context) =>
+      Theme.of(context).extension<AppColors>()!;
 }
