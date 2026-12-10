@@ -234,52 +234,89 @@ class _ChordsSetupScreenState extends State<ChordsSetupScreen> {
   // ---------------------------------------------------------------------------
 
   Widget _instrumentStep(BuildContext context) {
-    return _StepLayout(
-      title: '¿Con qué vas a tocar?',
-      subtitle: 'Los diagramas y las posiciones se adaptan al instrumento.',
-      maxWidth: 880,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final cards = [
-            for (final instrument in PracticeInstrument.values)
-              _InstrumentCard(
-                instrument: instrument,
-                selected: _settings.instrument == instrument,
-                available: _countFor(
-                  _settings.categories,
-                  guitar: instrument.isGuitar,
-                ),
-                onTap: () => _pick(() {
-                  _settings = _settings.copyWith(instrument: instrument);
-                  _countCache = null;
-                }),
+    // Los cuatro principales se ven siempre, sin scroll. Guitarra y piano se
+    // pueden elegir ya; bajo y batería salen con su color pero marcados
+    // "Pronto", a la espera del Árbol 14. El orden agrupa por familia: cuerdas
+    // arriba (guitarra, bajo), teclas y percusión abajo (piano, batería).
+    _InstrumentCard real(
+      PracticeInstrument inst,
+      IconData icon,
+      String detail, {
+      required bool compact,
+    }) =>
+        _InstrumentCard(
+          label: inst.label,
+          icon: icon,
+          detail: detail,
+          skin: AppTheme.skinOf(inst),
+          selected: _settings.instrument == inst,
+          available: _countFor(_settings.categories, guitar: inst.isGuitar),
+          compact: compact,
+          onTap: () => _pick(() {
+            _settings = _settings.copyWith(instrument: inst);
+            _countCache = null;
+          }),
+        );
+
+    _InstrumentCard soon(
+      String label,
+      IconData icon,
+      String detail,
+      InstrumentSkin skin, {
+      required bool compact,
+    }) =>
+        _InstrumentCard(
+          label: label,
+          icon: icon,
+          detail: detail,
+          skin: skin,
+          selected: false,
+          comingSoon: true,
+          compact: compact,
+        );
+
+    List<_InstrumentCard> buildCards({required bool compact}) => [
+          real(PracticeInstrument.guitarra, Icons.music_note_rounded,
+              'Diagramas de mástil con digitación y cejillas', compact: compact),
+          soon('Bajo', Icons.graphic_eq_rounded,
+              'Las cuatro cuerdas graves', AppTheme.bassSkin, compact: compact),
+          real(PracticeInstrument.piano, Icons.piano_rounded,
+              'Las teclas que pisas, con el dedo de cada una', compact: compact),
+          soon('Batería', Icons.album_rounded, 'Golpes y ritmo',
+              AppTheme.drumsSkin, compact: compact),
+        ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // En escritorio caben los cuatro en fila; el paso hace scroll normal.
+        if (constraints.maxWidth >= 720) {
+          final cards = buildCards(compact: false);
+          return _StepLayout(
+            title: '¿Con qué vas a tocar?',
+            subtitle: 'Los diagramas y las posiciones se adaptan al instrumento.',
+            maxWidth: 1040,
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < cards.length; i++) ...[
+                    Expanded(child: cards[i]),
+                    if (i < cards.length - 1) const SizedBox(width: 16),
+                  ],
+                ],
               ),
-          ];
-          if (constraints.maxWidth < 560) {
-            return Column(
-              children: [
-                for (final card in cards) ...[
-                  card,
-                  if (card != cards.last) const SizedBox(height: 16),
-                ],
-              ],
-            );
-          }
-          // IntrinsicHeight iguala la altura de las tarjetas; sin él, el
-          // stretch dentro de un scroll vertical pediría altura infinita.
-          return IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final card in cards) ...[
-                  Expanded(child: card),
-                  if (card != cards.last) const SizedBox(width: 18),
-                ],
-              ],
             ),
           );
-        },
-      ),
+        }
+
+        // En móvil: los cuatro en una rejilla de 2×2, sin scroll.
+        return _StepLayout(
+          title: '¿Con qué vas a tocar?',
+          subtitle: 'Toca el tuyo. Los diagramas se adaptan al instrumento.',
+          scrollable: false,
+          child: _PagedCardGrid(cards: buildCards(compact: true)),
+        );
+      },
     );
   }
 

@@ -98,80 +98,74 @@ class _PagedCardGridState extends State<_PagedCardGrid> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
 
-    // Siempre dos columnas (es el requisito). Las filas se adaptan a la altura:
-    // donde hay sitio, dos filas por página; en pantallas muy bajas (o con la
-    // letra del sistema muy grande), una sola, y entonces hay más páginas. Así
-    // la tarjeta nunca se queda sin su alto mínimo ni desborda.
-    return LayoutBuilder(
-      builder: (context, outer) {
-        const cols = 2;
-        const gap = 14.0;
-        final rows = outer.maxHeight >= 360 ? 2 : 1;
-        final perPage = cols * rows;
-        final pageCount = (widget.cards.length / perPage).ceil();
+    // Siempre una rejilla de 2×2: cuatro tarjetas por página, pase lo que pase.
+    // Si no caben todas, se pasa de página. Cada página mide sus celdas para
+    // que las cuatro entren justas sin scroll dentro de la página.
+    const cols = 2;
+    const rows = 2;
+    const gap = 14.0;
+    const perPage = cols * rows;
+    final pageCount = (widget.cards.length / perPage).ceil();
 
-        return Column(
-          children: [
-            Expanded(
-              child: PageView.builder(
-                controller: _controller,
-                itemCount: pageCount,
-                onPageChanged: (p) {
-                  setState(() => _page = p);
-                  HapticFeedback.selectionClick();
-                },
-                itemBuilder: (context, page) {
-                  final start = page * perPage;
-                  final items = widget.cards.sublist(
-                    start,
-                    math.min(start + perPage, widget.cards.length),
-                  );
-                  return LayoutBuilder(
-                    builder: (context, c) {
-                      final cw = (c.maxWidth - gap * (cols - 1)) / cols;
-                      // Un píxel de margen para que el redondeo nunca desborde
-                      // la rejilla, que no hace scroll.
-                      final ch = (c.maxHeight - gap * (rows - 1) - 1) / rows;
-                      final ratio = ch > 0 ? cw / ch : 0.8;
-                      return GridView.count(
-                        crossAxisCount: cols,
-                        childAspectRatio: ratio,
-                        mainAxisSpacing: gap,
-                        crossAxisSpacing: gap,
-                        physics: const NeverScrollableScrollPhysics(),
-                        children: items,
-                      );
-                    },
+    return Column(
+      children: [
+        Expanded(
+          child: PageView.builder(
+            controller: _controller,
+            itemCount: pageCount,
+            onPageChanged: (p) {
+              setState(() => _page = p);
+              HapticFeedback.selectionClick();
+            },
+            itemBuilder: (context, page) {
+              final start = page * perPage;
+              final items = widget.cards.sublist(
+                start,
+                math.min(start + perPage, widget.cards.length),
+              );
+              return LayoutBuilder(
+                builder: (context, c) {
+                  final cw = (c.maxWidth - gap * (cols - 1)) / cols;
+                  // Un píxel de margen para que el redondeo nunca desborde la
+                  // rejilla, que no hace scroll.
+                  final ch = (c.maxHeight - gap * (rows - 1) - 1) / rows;
+                  final ratio = ch > 0 ? cw / ch : 0.8;
+                  return GridView.count(
+                    crossAxisCount: cols,
+                    childAspectRatio: ratio,
+                    mainAxisSpacing: gap,
+                    crossAxisSpacing: gap,
+                    physics: const NeverScrollableScrollPhysics(),
+                    children: items,
                   );
                 },
-              ),
+              );
+            },
+          ),
+        ),
+        if (pageCount > 1)
+          Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (var i = 0; i < pageCount; i++)
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 240),
+                    curve: Curves.easeOut,
+                    margin: const EdgeInsets.symmetric(horizontal: 4),
+                    width: i == _page ? 22 : 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color:
+                          i == _page ? scheme.primary : scheme.outlineVariant,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+              ],
             ),
-            if (pageCount > 1)
-              Padding(
-                padding: const EdgeInsets.only(top: 14),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    for (var i = 0; i < pageCount; i++)
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 240),
-                        curve: Curves.easeOut,
-                        margin: const EdgeInsets.symmetric(horizontal: 4),
-                        width: i == _page ? 22 : 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: i == _page
-                              ? scheme.primary
-                              : scheme.outlineVariant,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-          ],
-        );
-      },
+          ),
+      ],
     );
   }
 }
@@ -520,95 +514,146 @@ class _Footer extends StatelessWidget {
 /// Tarjeta grande de instrumento, con el número de acordes disponibles.
 class _InstrumentCard extends StatelessWidget {
   const _InstrumentCard({
-    required this.instrument,
+    required this.label,
+    required this.icon,
+    required this.detail,
+    required this.skin,
     required this.selected,
-    required this.available,
-    required this.onTap,
+    this.available,
+    this.onTap,
+    this.comingSoon = false,
+    this.compact = false,
   });
 
-  final PracticeInstrument instrument;
-  final bool selected;
-  final int available;
-  final VoidCallback onTap;
-
-  static const Map<PracticeInstrument, IconData> _icons = {
-    PracticeInstrument.guitarra: Icons.music_note_rounded,
-    PracticeInstrument.piano: Icons.piano_rounded,
-  };
-
-  static const Map<PracticeInstrument, String> _detail = {
-    PracticeInstrument.guitarra: 'Diagramas de mástil con digitación y cejillas',
-    PracticeInstrument.piano: 'Las teclas que pisas, con el dedo de cada una',
-  };
+  final String label;
+  final IconData icon;
+  final String detail;
 
   /// El color propio del instrumento: tiñe la tarjeta entera, no solo el icono.
-  InstrumentSkin get _skin => AppTheme.skinOf(instrument);
+  final InstrumentSkin skin;
+
+  final bool selected;
+
+  /// Acordes disponibles. Nulo en los que aún no existen (muestran "Pronto").
+  final int? available;
+
+  /// Nulo = deshabilitada (un instrumento que todavía no se puede elegir).
+  final VoidCallback? onTap;
+
+  /// Un instrumento de los principales que aún no está: se ve, con su color,
+  /// pero apagado y marcado "Pronto".
+  final bool comingSoon;
+
+  /// Compacta: para la rejilla de dos columnas del móvil.
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
 
+    final iconSide = compact ? 46.0 : 76.0;
+    final iconBox = Container(
+      width: iconSide,
+      height: iconSide,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: skin.gradient,
+        ),
+        borderRadius: BorderRadius.circular(compact ? 16 : 24),
+        boxShadow: [
+          BoxShadow(
+            color: skin.base.withValues(alpha: 0.38),
+            blurRadius: compact ? 12 : 20,
+            offset: Offset(0, compact ? 5 : 8),
+          ),
+        ],
+      ),
+      child: Icon(icon, size: compact ? 24 : 38, color: skin.onBase),
+    );
+
+    final pill = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: comingSoon
+            ? scheme.surfaceContainerHigh
+            : (selected ? skin.base.withValues(alpha: 0.18) : scheme.surfaceContainerHigh),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        comingSoon ? 'Pronto' : '$available acordes',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.labelMedium?.copyWith(
+          color: selected && !comingSoon ? skin.base : scheme.onSurfaceVariant,
+        ),
+      ),
+    );
+
+    final content = Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        iconBox,
+        SizedBox(height: compact ? 10 : 16),
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: compact ? theme.textTheme.titleMedium : theme.textTheme.headlineSmall,
+        ),
+        // La frase descriptiva solo en grande; en compacto cansa y no cabe.
+        if (!compact) ...[
+          const SizedBox(height: 6),
+          Text(detail, textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
+        ],
+        SizedBox(height: compact ? 8 : 14),
+        pill,
+      ],
+    );
+
     return SelectableCard(
       selected: selected,
       onTap: onTap,
-      accent: _skin.base,
+      accent: skin.base,
       depth: 6,
-      borderRadius: 22,
+      borderRadius: compact ? 20 : 22,
       tintAmount: 0.14,
       edgeDarken: 0.42,
-      padding: const EdgeInsets.fromLTRB(22, 26, 22, 22),
-      child: Column(
-        children: [
-          Align(
-            alignment: Alignment.topRight,
-            child: SelectionCheck(selected: selected, size: 24, color: _skin.base),
-          ),
-          Container(
-            width: 76,
-            height: 76,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: _skin.gradient,
-              ),
-              borderRadius: BorderRadius.circular(24),
-              boxShadow: [
-                BoxShadow(
-                  color: _skin.base.withValues(alpha: 0.38),
-                  blurRadius: 20,
-                  offset: const Offset(0, 8),
+      padding: compact
+          ? const EdgeInsets.fromLTRB(10, 10, 10, 10)
+          : const EdgeInsets.fromLTRB(22, 26, 22, 22),
+      child: Opacity(
+        opacity: comingSoon ? 0.55 : 1,
+        child: compact
+            // La tarjeta se dibuja a un ancho fijo y se escala para caber en su
+            // celda: así los cuatro entran en 2×2 sin scroll por pequeña que sea
+            // la pantalla (o por grande que tenga el usuario la letra), en vez
+            // de desbordar. El tilde sobra en compacto: el borde y el tinte ya
+            // dicen cuál está elegido.
+            ? Center(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: SizedBox(width: 150, child: content),
                 ),
-              ],
-            ),
-            child: Icon(_icons[instrument], size: 38, color: _skin.onBase),
-          ),
-          const SizedBox(height: 16),
-          Text(instrument.label, style: theme.textTheme.headlineSmall),
-          const SizedBox(height: 6),
-          Text(
-            _detail[instrument]!,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall,
-          ),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: selected
-                  ? _skin.base.withValues(alpha: 0.18)
-                  : scheme.surfaceContainerHigh,
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: Text(
-              '$available acordes',
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: selected ? _skin.base : scheme.onSurfaceVariant,
+              )
+            // El contenido es el hijo sin posicionar: él da el tamaño al Stack
+            // (y con él la altura intrínseca que necesita la fila de escritorio);
+            // el tilde va encima, en la esquina.
+            : Stack(
+                children: [
+                  content,
+                  if (!comingSoon)
+                    Positioned(
+                      top: 0,
+                      right: 0,
+                      child: SelectionCheck(
+                          selected: selected, size: 24, color: skin.base),
+                    ),
+                ],
               ),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -692,25 +737,13 @@ class _ModeCard extends StatelessWidget {
     final scheme = theme.colorScheme;
     final gradient = _gradients[mode]!;
 
-    return SelectableCard(
-      selected: selected,
-      onTap: onTap,
-      depth: 6,
-      borderRadius: compact ? 20 : 22,
-      tintAmount: 0.08,
-      padding: EdgeInsets.zero,
-      child: ClipRRect(
+    final inner = ClipRRect(
         borderRadius: BorderRadius.circular(compact ? 17 : 19),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            // Alta fija en grande; en compacto se queda con el hueco que sobre
-            // tras el texto, así la tarjeta llena su celda sin desbordar.
-            if (compact)
-              Expanded(child: _art(theme, gradient))
-            else
-              SizedBox(height: 132, child: _art(theme, gradient)),
+            SizedBox(height: compact ? 92 : 132, child: _art(theme, gradient)),
             Padding(
               padding: compact
                   ? const EdgeInsets.fromLTRB(12, 10, 12, 11)
@@ -745,7 +778,7 @@ class _ModeCard extends StatelessWidget {
                       Expanded(
                         child: Text(
                           detail,
-                          maxLines: compact ? 2 : 1,
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: (compact
                                   ? theme.textTheme.labelSmall
@@ -760,7 +793,25 @@ class _ModeCard extends StatelessWidget {
             ),
           ],
         ),
-      ),
+      );
+
+    return SelectableCard(
+      selected: selected,
+      onTap: onTap,
+      depth: 6,
+      borderRadius: compact ? 20 : 22,
+      tintAmount: 0.08,
+      padding: EdgeInsets.zero,
+      // En compacto la tarjeta se dibuja a un ancho fijo y se escala para caber
+      // en su celda: cuatro en 2×2 sin scroll, caiga lo que caiga la pantalla.
+      child: compact
+          ? Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: SizedBox(width: 168, child: inner),
+              ),
+            )
+          : inner,
     );
   }
 }

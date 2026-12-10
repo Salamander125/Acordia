@@ -83,6 +83,20 @@ void main() {
       await tester.pump();
     });
 
+    testWidgets('los cuatro instrumentos se ven sin scroll en $nombre',
+        (tester) async {
+      usarMovil(tester, size);
+      await tester.pumpWidget(_app(ChordsSetupScreen(service: service)));
+      await dejarPasar(tester);
+
+      // Sin tocar ni desplazar nada: los cuatro principales están a la vista.
+      for (final nombre in ['Guitarra', 'Bajo', 'Piano', 'Batería']) {
+        expect(find.text(nombre), findsOneWidget, reason: 'falta $nombre');
+      }
+      // Bajo y batería todavía no se pueden elegir: salen marcados.
+      expect(find.text('Pronto'), findsNWidgets(2));
+    });
+
     testWidgets('el inicio entra completo en $nombre', (tester) async {
       usarMovil(tester, size);
       await tester.pumpWidget(
