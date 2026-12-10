@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
 import '../widgets/app_background.dart';
@@ -130,6 +131,13 @@ class _ActionCard extends StatefulWidget {
 
 class _ActionCardState extends State<_ActionCard> {
   bool _hover = false;
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (!widget.enabled || _pressed == value) return;
+    if (value) HapticFeedback.selectionClick();
+    setState(() => _pressed = value);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -137,7 +145,9 @@ class _ActionCardState extends State<_ActionCard> {
     final scheme = theme.colorScheme;
     final gradient = widget.gradient;
     final accent = gradient?.first ?? scheme.outline;
-    final lifted = _hover && widget.enabled;
+    // El ratón levanta la tarjeta; el dedo la hunde. En un móvil no hay hover,
+    // así que sin esto la tarjeta no respondía a nada al tocarla.
+    final lifted = (_hover || _pressed) && widget.enabled;
 
     return MouseRegion(
       cursor: widget.enabled
@@ -145,7 +155,15 @@ class _ActionCardState extends State<_ActionCard> {
           : SystemMouseCursors.basic,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: AnimatedContainer(
+      child: Listener(
+        onPointerDown: (_) => _setPressed(true),
+        onPointerUp: (_) => _setPressed(false),
+        onPointerCancel: (_) => _setPressed(false),
+        child: AnimatedScale(
+        scale: _pressed && widget.enabled ? 0.975 : 1,
+        duration: const Duration(milliseconds: 110),
+        curve: Curves.easeOut,
+        child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOut,
         transform: Matrix4.translationValues(0, lifted ? -3 : 0, 0),
@@ -236,6 +254,8 @@ class _ActionCardState extends State<_ActionCard> {
               ),
             ),
           ),
+        ),
+        ),
         ),
       ),
     );

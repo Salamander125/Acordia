@@ -452,40 +452,72 @@ class _StepBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 4, 24, 18),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
-          child: Row(
-            children: [
-              for (var i = 0; i < _Step.values.length; i++) ...[
-                _StepDot(
-                  index: i,
-                  label: _Step.values[i].label,
-                  state: i < current
-                      ? _DotState.done
-                      : i == current
-                          ? _DotState.current
-                          : _DotState.todo,
-                  onTap: () => onTap(i),
-                ),
-                if (i != _Step.values.length - 1)
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 280),
-                        height: 2,
-                        color: i < current
-                            ? scheme.primary.withValues(alpha: 0.7)
-                            : scheme.outlineVariant,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // En un móvil los tres nombres no caben de ninguna manera: los
+              // números se quedan en la barra y el nombre del paso en el que
+              // estás baja debajo, que es el único que importa ahora mismo.
+              final compact = constraints.maxWidth < 440;
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      for (var i = 0; i < _Step.values.length; i++) ...[
+                        _StepDot(
+                          index: i,
+                          label: _Step.values[i].label,
+                          showLabel: !compact,
+                          state: i < current
+                              ? _DotState.done
+                              : i == current
+                                  ? _DotState.current
+                                  : _DotState.todo,
+                          onTap: () => onTap(i),
+                        ),
+                        if (i != _Step.values.length - 1)
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 280),
+                                height: 2,
+                                color: i < current
+                                    ? scheme.primary.withValues(alpha: 0.7)
+                                    : scheme.outlineVariant,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ],
+                  ),
+                  if (compact) ...[
+                    const SizedBox(height: 10),
+                    // Cambia con una disolución corta, para que se note que
+                    // has pasado de paso sin dar un salto brusco.
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 260),
+                      child: Text(
+                        _Step.values[current].label,
+                        key: ValueKey(current),
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: scheme.primary,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.3,
+                        ),
                       ),
                     ),
-                  ),
-              ],
-            ],
+                  ],
+                ],
+              );
+            },
           ),
         ),
       ),
@@ -501,12 +533,16 @@ class _StepDot extends StatelessWidget {
     required this.label,
     required this.state,
     required this.onTap,
+    this.showLabel = true,
   });
 
   final int index;
   final String label;
   final _DotState state;
   final VoidCallback onTap;
+
+  /// En móvil se apaga: el nombre del paso se muestra una sola vez debajo.
+  final bool showLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -519,7 +555,9 @@ class _StepDot extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        // Sin etiqueta el punto se queda pequeño para un dedo, así que el
+        // relleno vertical compensa hasta los 48 px de zona de toque.
+        padding: EdgeInsets.symmetric(horizontal: 8, vertical: showLabel ? 6 : 10),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -550,15 +588,18 @@ class _StepDot extends StatelessWidget {
                       ),
                     ),
             ),
-            const SizedBox(width: 9),
-            Text(
-              label,
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: color,
-                fontWeight:
-                    state == _DotState.current ? FontWeight.w800 : FontWeight.w600,
+            if (showLabel) ...[
+              const SizedBox(width: 9),
+              Text(
+                label,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: color,
+                  fontWeight: state == _DotState.current
+                      ? FontWeight.w800
+                      : FontWeight.w600,
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),
@@ -630,13 +671,19 @@ class _Footer extends StatelessWidget {
                   color: canStart ? scheme.onPrimary : scheme.onSurfaceVariant,
                 ),
                 const SizedBox(width: 8),
-                Text(
+                // Flexible, no Text suelto: en una pantalla estrecha el rótulo
+                // se recorta antes que reventar la fila.
+                Flexible(
+                  child: Text(
                   'Empezar',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontSize: 17,
                     letterSpacing: 0.2,
                     color:
                         canStart ? scheme.onPrimary : scheme.onSurfaceVariant,
+                  ),
                   ),
                 ),
               ],
@@ -648,14 +695,22 @@ class _Footer extends StatelessWidget {
             borderRadius: 14,
             color: scheme.primary,
             edgeColor: Pressable.darken(scheme.primary, 0.32),
-            padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 15),
+            // 26 px de relleno a cada lado se comen el ancho cuando el botón
+            // se estira en un móvil; 18 deja sitio y se sigue viendo holgado.
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  'Siguiente',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: scheme.onPrimary,
+                // Flexible por si el usuario tiene el tamaño de letra del
+                // sistema muy grande: el rótulo se recorta, no rompe la fila.
+                Flexible(
+                  child: Text(
+                    'Siguiente',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: scheme.onPrimary,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 6),
@@ -693,17 +748,26 @@ class _Footer extends StatelessWidget {
                   ),
                   const SizedBox(height: 10),
                 ],
-                Row(
-                  children: [
-                    back,
-                    const SizedBox(width: 14),
-                    if (last)
-                      Expanded(child: primary)
-                    else ...[
-                      const Spacer(),
-                      primary,
-                    ],
-                  ],
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    // "Atrás" son 108 px fijos y el otro botón va a su ancho
+                    // natural: juntos no caben en un móvil. En estrecho el
+                    // principal se estira, que además es lo que uno quiere
+                    // tener debajo del pulgar.
+                    final estirar = last || constraints.maxWidth < 420;
+                    return Row(
+                      children: [
+                        back,
+                        const SizedBox(width: 14),
+                        if (estirar)
+                          Expanded(child: primary)
+                        else ...[
+                          const Spacer(),
+                          primary,
+                        ],
+                      ],
+                    );
+                  },
                 ),
               ],
             ),
@@ -720,22 +784,31 @@ class _Footer extends StatelessWidget {
 
 /// Marca de selección redonda, con rebote al aparecer.
 class _Check extends StatelessWidget {
-  const _Check({required this.selected, this.size = 28});
+  const _Check({required this.selected, this.size = 28, this.color});
   final bool selected;
   final double size;
+
+  /// Color del tilde. Sin él, el primario del tema; con él, el del instrumento.
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final tick = color ?? scheme.primary;
+    // Sobre un color claro se escribe oscuro y al contrario, calculado y no
+    // elegido a ojo, que las pieles de instrumento varían mucho de luminosidad.
+    final onTick = ThemeData.estimateBrightnessForColor(tick) == Brightness.dark
+        ? Colors.white
+        : const Color(0xFF2B1700);
     return AnimatedContainer(
       duration: const Duration(milliseconds: 180),
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: selected ? scheme.primary : Colors.transparent,
+        color: selected ? tick : Colors.transparent,
         shape: BoxShape.circle,
         border: Border.all(
-          color: selected ? scheme.primary : scheme.outlineVariant,
+          color: selected ? tick : scheme.outlineVariant,
           width: 2,
         ),
       ),
@@ -743,11 +816,7 @@ class _Check extends StatelessWidget {
         duration: const Duration(milliseconds: 240),
         curve: Curves.elasticOut,
         scale: selected ? 1 : 0,
-        child: Icon(
-          Icons.check_rounded,
-          size: size * 0.6,
-          color: scheme.onPrimary,
-        ),
+        child: Icon(Icons.check_rounded, size: size * 0.6, color: onTick),
       ),
     );
   }
@@ -777,9 +846,8 @@ class _InstrumentCard extends StatelessWidget {
     PracticeInstrument.piano: 'Las teclas que pisas, con el dedo de cada una',
   };
 
-  List<Color> get _gradient => instrument.isGuitar
-      ? AppTheme.brandGradient
-      : AppTheme.coolGradient;
+  /// El color propio del instrumento: tiñe la tarjeta entera, no solo el icono.
+  InstrumentSkin get _skin => AppTheme.skinOf(instrument);
 
   @override
   Widget build(BuildContext context) {
@@ -790,12 +858,10 @@ class _InstrumentCard extends StatelessWidget {
       onTap: onTap,
       depth: 6,
       borderRadius: 22,
-      color: selected
-          ? Color.lerp(scheme.surface, scheme.primary, 0.10)!
-          : scheme.surfaceContainerLow,
-      edgeColor: selected ? Pressable.darken(scheme.primary, 0.38) : null,
+      color: selected ? _skin.tint(scheme, 0.14) : scheme.surfaceContainerLow,
+      edgeColor: selected ? _skin.edge(0.42) : null,
       border: Border.all(
-        color: selected ? scheme.primary : scheme.outlineVariant,
+        color: selected ? _skin.base : scheme.outlineVariant,
         width: selected ? 2.5 : 1,
       ),
       padding: const EdgeInsets.fromLTRB(22, 26, 22, 22),
@@ -803,7 +869,7 @@ class _InstrumentCard extends StatelessWidget {
         children: [
           Align(
             alignment: Alignment.topRight,
-            child: _Check(selected: selected, size: 24),
+            child: _Check(selected: selected, size: 24, color: _skin.base),
           ),
           Container(
             width: 76,
@@ -812,18 +878,18 @@ class _InstrumentCard extends StatelessWidget {
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: _gradient,
+                colors: _skin.gradient,
               ),
               borderRadius: BorderRadius.circular(24),
               boxShadow: [
                 BoxShadow(
-                  color: _gradient.first.withValues(alpha: 0.35),
+                  color: _skin.base.withValues(alpha: 0.38),
                   blurRadius: 20,
                   offset: const Offset(0, 8),
                 ),
               ],
             ),
-            child: Icon(_icons[instrument], size: 38, color: Colors.white),
+            child: Icon(_icons[instrument], size: 38, color: _skin.onBase),
           ),
           const SizedBox(height: 16),
           Text(instrument.label, style: theme.textTheme.headlineSmall),
@@ -837,13 +903,15 @@ class _InstrumentCard extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(
-              color: scheme.surfaceContainerHigh,
+              color: selected
+                  ? _skin.base.withValues(alpha: 0.18)
+                  : scheme.surfaceContainerHigh,
               borderRadius: BorderRadius.circular(999),
             ),
             child: Text(
               '$available acordes',
               style: theme.textTheme.labelMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
+                color: selected ? _skin.base : scheme.onSurfaceVariant,
               ),
             ),
           ),
@@ -1254,8 +1322,15 @@ class _SecondsCard extends StatelessWidget {
             children: [
               Icon(Icons.timer_rounded, size: 19, color: scheme.primary),
               const SizedBox(width: 9),
-              Text('Tiempo por acorde', style: theme.textTheme.titleSmall),
-              const Spacer(),
+              Flexible(
+                child: Text(
+                  'Tiempo por acorde',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall,
+                ),
+              ),
+              const SizedBox(width: 8),
               Text(
                 '$seconds s',
                 style: theme.textTheme.titleLarge?.copyWith(

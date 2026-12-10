@@ -240,30 +240,38 @@ class BrandLockup extends StatelessWidget {
             ? AnimatedBrandMark(size: markSize)
             : BrandMark(size: markSize),
         SizedBox(width: markSize * 0.34),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ShaderMask(
-              shaderCallback: (rect) => const LinearGradient(
-                colors: AppTheme.brandGradient,
-              ).createShader(rect),
-              child: Text(
-                AppTheme.appName,
-                style: titleStyle?.copyWith(color: Colors.white),
-              ),
-            ),
-            if (showTagline) ...[
-              SizedBox(height: markSize * 0.08),
-              Text(
-                AppTheme.tagline,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  letterSpacing: 0.6,
+        // Flexible: el nombre y el lema ceden ancho antes de desbordar la fila
+        // en una pantalla estrecha.
+        Flexible(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ShaderMask(
+                shaderCallback: (rect) => const LinearGradient(
+                  colors: AppTheme.brandGradient,
+                ).createShader(rect),
+                child: Text(
+                  AppTheme.appName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: titleStyle?.copyWith(color: Colors.white),
                 ),
               ),
+              if (showTagline) ...[
+                SizedBox(height: markSize * 0.08),
+                Text(
+                  AppTheme.tagline,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ],
     );

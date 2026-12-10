@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 /// Botón/superficie con el relieve 3D y la pulsación "hundida" típicos de
 /// Duolingo: la cara descansa [depth] píxeles por encima de un borde inferior
@@ -9,6 +10,11 @@ import 'package:flutter/material.dart';
 /// entre arriba y abajo), así nada "salta" en la fila. Usa animaciones
 /// implícitas, sin temporizadores, por lo que se limpia solo y es seguro en
 /// tests.
+///
+/// En el móvil añade además un **toque háptico** al pulsar. Eso es la mitad de
+/// la sensación de Duolingo y lo que más se echa de menos en una pantalla
+/// táctil: el relieve se ve, pero el toque se *siente*. En escritorio la
+/// llamada no hace nada, así que no estorba.
 class Pressable extends StatefulWidget {
   const Pressable({
     super.key,
@@ -20,6 +26,7 @@ class Pressable extends StatefulWidget {
     this.borderRadius = 18,
     this.depth = 5,
     this.padding = const EdgeInsets.all(16),
+    this.haptics = true,
   });
 
   final Widget child;
@@ -39,6 +46,10 @@ class Pressable extends StatefulWidget {
   final double depth;
   final EdgeInsetsGeometry padding;
 
+  /// Toque háptico al pulsar. Se apaga en lo que se pulsa muy seguido, para no
+  /// convertir el móvil en un zumbido continuo.
+  final bool haptics;
+
   /// Oscurece un color mezclándolo con negro (para derivar el borde en relieve).
   static Color darken(Color color, [double amount = 0.22]) {
     return Color.lerp(color, Colors.black, amount)!;
@@ -55,7 +66,10 @@ class _PressableState extends State<Pressable> {
 
   void _setPressed(bool value) {
     if (!_enabled) return;
-    if (_pressed != value) setState(() => _pressed = value);
+    if (_pressed == value) return;
+    // Solo al hundir: al soltar ya no aporta nada y se nota recargado.
+    if (value && widget.haptics) HapticFeedback.selectionClick();
+    setState(() => _pressed = value);
   }
 
   @override

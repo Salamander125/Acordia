@@ -54,7 +54,7 @@ apuntadas pero baja de prioridad.
 
 ## 2. Dónde estamos
 
-**Hecho y funcionando** (en Windows, ~6.800 líneas, 55 tests en verde):
+**Hecho y funcionando** (Windows y Android, ~7.000 líneas, 70 tests en verde):
 
 - Base de acordes de guitarra y piano con posiciones, digitaciones y cejillas.
 - Diagramas propios de mástil y teclado.
@@ -118,21 +118,65 @@ progreso persistente, y los modos están cableados a mano.
 
 ## 5. Los árboles
 
-### Árbol 3 — Móvil primero
+### Árbol 3 — Móvil primero · **hecho**
 
-**Va primero porque todo lo que se construya después es interfaz**, y hacerla
+**Fue primero porque todo lo que se construya después es interfaz**, y hacerla
 con forma de escritorio para rehacerla luego es trabajo tirado.
 
-**Entra:**
-- Que la app arranque y se use en un Android real, no solo en el emulador.
-- Repasar **todas** las pantallas a ~390 px de ancho. La navegación adaptativa
-  ya existe, eso se salva; las tarjetas y los pasos hay que verlos.
-- Zonas de toque de tamaño decente. Los efectos de ratón que hay se quedan,
-  simplemente no se usan en el móvil.
-- Medir qué cuesta el fondo animado en un teléfono. Repinta cada fotograma, y
-  ahí hay batería en juego.
+**Lo que entró:**
 
-**Terminado cuando:** practicas acordes desde el teléfono y se siente bien.
+- **Corre en Android** (`com.acordia.app`), emulador de API 36.
+- **Tests a tamaño de móvil** a 360×640 y 390×844, recorriendo configuración,
+  inicio y práctica. Sacaron **seis desbordes** que en una ventana de
+  escritorio no aparecían nunca. El peor: la barra de pasos se salía 227 px.
+- **La barra de pasos se adapta**: en móvil deja los números 1-2-3 y baja el
+  nombre del paso actual debajo. Los tres nombres completos no caben de
+  ninguna manera en 360 px.
+- **Botones que ceden**: los rótulos se recortan antes que romper la fila, y
+  el principal se estira al ancho cuando hay poco sitio.
+- **El fondo animado, partido en dos capas.** Las cuerdas y la marca de agua
+  no se mueven, así que se pintan una vez y se quedan en caché; antes se
+  repintaban sesenta veces por segundo para dejarlas donde estaban. Los focos
+  pasan a doce repintados por segundo: tardan 44 s en dar la vuelta, así que
+  entre dos fotogramas a 60 fps se desplazaban menos de un píxel. Cuesta la
+  quinta parte y a la vista es idéntico.
+- **Respeta "reducir movimiento"** del sistema: el fondo se queda quieto.
+- **Toque háptico** en cada pulsación, y con intensidad según lo que pasa al
+  puntuar: fuerte en un acierto rápido, seco al agotarse el tiempo. En una
+  pantalla táctil esto es la mitad de la sensación que buscábamos.
+- **Color por instrumento** (ver abajo).
+- **Arreglada la barra superior de la práctica**: el fondo envuelve ahora al
+  `Scaffold` en vez de vivir dentro del `body`. Metido dentro no pintaba
+  detrás de la barra, y como el `Scaffold` es transparente, abierta como ruta
+  propia salía negra con el título encima sin contraste. Esto no lo vio
+  ningún test: se vio ejecutándola.
+
+### El color de cada instrumento
+
+Cada instrumento manda en su sección: su color tiñe tarjetas, diagramas,
+marcador y acentos, así que de un vistazo sabes dónde estás sin leer nada.
+
+| Instrumento | Color | Por qué |
+|---|---|---|
+| **Guitarra** | Ámbar | Es el color de la marca y el instrumento con el que nació Acordia |
+| **Bajo** | Violeta | Hermano de la guitarra, pero más abajo |
+| **Piano** | Azul | Marfil y laca |
+| **Batería** | Naranja | El más físico de los cuatro |
+
+El verde agua se queda **libre a propósito**, reservado para la voz y las
+herramientas.
+
+Los tonos no están elegidos a ojo: son el valor más vivo de cada familia que
+todavía llega a **4.5:1 de contraste** con el texto que lleva encima y a más
+de 3:1 contra el fondo. El violeta y el azul que puse primero daban 3.99 y
+3.59, por debajo de la norma, y hubo que oscurecerlos. Hay un test que lo
+comprueba, así que retocarlos "porque se ve mejor" lo pondrá en rojo.
+
+El bajo y la batería ya tienen su color escrito aunque todavía no existan como
+instrumentos: cuando entren en el Árbol 14, el color está esperando.
+
+**Pendiente de este árbol:** probarlo en un teléfono de verdad, no solo en el
+emulador.
 
 ---
 

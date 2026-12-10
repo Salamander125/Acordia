@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../models/practice.dart';
 
 /// Identidad visual de Acordia, centralizada.
 ///
@@ -49,6 +52,75 @@ class AppTheme {
 
   /// Compatibilidad: el acento cálido con el que se pintan brillos y avisos.
   static const Color accent = copper;
+
+  // ---------------------------------------------------------------------------
+  // Color por instrumento
+  // ---------------------------------------------------------------------------
+
+  /// Cada instrumento manda en su propia sección: su color tiñe las tarjetas,
+  /// los diagramas, el marcador y los acentos mientras practicas, así que de un
+  /// vistazo sabes dónde estás sin leer nada.
+  ///
+  /// Los tonos exactos no están elegidos a ojo: son el valor más vivo de cada
+  /// familia que todavía llega a 4.5:1 de contraste con el texto que lleva
+  /// encima, y a más de 3:1 contra la madera del fondo. Hay un test que lo
+  /// comprueba, así que retocarlos "porque se ve mejor" lo pondrá en rojo.
+  ///
+  /// El reparto no es arbitrario. La guitarra se queda el ámbar porque es el
+  /// color de la marca y el instrumento con el que nació Acordia; el bajo
+  /// recibe un violeta que suena a graves y no compite con el oro; el piano, el
+  /// azul; la batería, el naranja. El verde agua se queda libre a propósito,
+  /// reservado para la voz y las herramientas.
+
+  /// Guitarra: ámbar de escenario, el color de la casa.
+  static const InstrumentSkin guitarSkin = InstrumentSkin(
+    base: Color(0xFFF5A524),
+    onBase: Color(0xFF2B1700),
+    gradient: [Color(0xFFFFD166), Color(0xFFF5A524), Color(0xFFDE8E12)],
+  );
+
+  /// Bajo: violeta profundo. Hermano de la guitarra, pero más abajo.
+  static const InstrumentSkin bassSkin = InstrumentSkin(
+    base: Color(0xFF885FCF),
+    onBase: Color(0xFFFFFFFF),
+    gradient: [Color(0xFFB094EE), Color(0xFF885FCF), Color(0xFF653FA8)],
+  );
+
+  /// Piano: azul de marfil y laca.
+  static const InstrumentSkin pianoSkin = InstrumentSkin(
+    base: Color(0xFF3878C2),
+    onBase: Color(0xFFFFFFFF),
+    gradient: [Color(0xFF6BA5E8), Color(0xFF3878C2), Color(0xFF275A96)],
+  );
+
+  /// Batería: naranja cobre, el más físico de los cuatro.
+  static const InstrumentSkin drumsSkin = InstrumentSkin(
+    base: Color(0xFFE8743C),
+    onBase: Color(0xFF2B1000),
+    gradient: [Color(0xFFFF9F52), Color(0xFFE8743C), Color(0xFFC9541F)],
+  );
+
+  /// Todas las pieles, por nombre, para recorrerlas sin listarlas a mano:
+  /// tests de contraste, pantallas de ajustes, leyendas de color.
+  static const Map<String, InstrumentSkin> skins = {
+    'guitarra': guitarSkin,
+    'bajo': bassSkin,
+    'piano': pianoSkin,
+    'batería': drumsSkin,
+  };
+
+  /// El color que le toca a [instrument].
+  ///
+  /// Los instrumentos que aún no existen en [PracticeInstrument] ya tienen su
+  /// piel escrita arriba: cuando entren, solo hay que añadirlos aquí.
+  static InstrumentSkin skinOf(PracticeInstrument instrument) {
+    switch (instrument) {
+      case PracticeInstrument.guitarra:
+        return guitarSkin;
+      case PracticeInstrument.piano:
+        return pianoSkin;
+    }
+  }
 
   // ---------------------------------------------------------------------------
   // Paletas escritas a mano
@@ -242,6 +314,12 @@ class AppTheme {
         elevation: 0,
         scrolledUnderElevation: 0,
         titleTextStyle: text.titleLarge?.copyWith(fontSize: 22),
+        // Con la barra transparente, Flutter no acierta a adivinar de qué color
+        // pintar la hora y la batería del sistema: se lo decimos nosotros, que
+        // sabemos si el fondo es madera clara u oscura.
+        systemOverlayStyle: dark
+            ? SystemUiOverlayStyle.light
+            : SystemUiOverlayStyle.dark,
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: scheme.surfaceContainerLow,
@@ -453,4 +531,37 @@ class StudioPageTransitionsBuilder extends PageTransitionsBuilder {
       ),
     );
   }
+}
+
+/// La identidad de color de un instrumento.
+///
+/// No es solo un color: es el degradado con el que se pintan sus iconos, el
+/// tono sobre el que se escribe, y los tintes suaves con los que se tiñen
+/// fondos y bordes sin romper el tema general.
+class InstrumentSkin {
+  const InstrumentSkin({
+    required this.base,
+    required this.onBase,
+    required this.gradient,
+  });
+
+  /// El color protagonista: bordes, marcadores, acentos.
+  final Color base;
+
+  /// Lo que se lee *encima* de [base] o del degradado.
+  final Color onBase;
+
+  /// Degradado para superficies grandes: iconos, insignias, cabeceras.
+  final List<Color> gradient;
+
+  /// [base] mezclado con la superficie del tema, para fondos sutiles.
+  ///
+  /// Así un acorde de piano no pinta un azul plano sobre la madera: pinta una
+  /// madera con un azul dentro.
+  Color tint(ColorScheme scheme, [double amount = 0.12]) =>
+      Color.lerp(scheme.surface, base, amount)!;
+
+  /// [base] oscurecido, para el canto inferior de los botones táctiles.
+  Color edge([double amount = 0.34]) =>
+      Color.lerp(base, const Color(0xFF000000), amount)!;
 }

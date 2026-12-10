@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/chord.dart';
 import '../models/practice.dart';
@@ -150,6 +151,18 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
       situation = _successSituation(seconds);
     }
 
+    // El golpe en la mano va con la intensidad de lo que ha pasado: un acierto
+    // rápido se celebra fuerte, uno lento apenas se nota, y agotar el tiempo
+    // da un golpe seco. En el móvil esto se siente antes de que la vista
+    // llegue a leer el comentario.
+    if (timedOut) {
+      HapticFeedback.heavyImpact();
+    } else if (intensity >= 0.78) {
+      HapticFeedback.mediumImpact();
+    } else {
+      HapticFeedback.lightImpact();
+    }
+
     _fx = FxEvent(good: !timedOut, intensity: intensity);
     _fxId++;
     _lastWasBad = timedOut || seconds >= 8;
@@ -283,11 +296,16 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(title: Text(_s.mode.label)),
-      body: AppBackground(
-        child: _pool.isEmpty
+    // El fondo envuelve al Scaffold en vez de ir dentro del body. Metido en el
+    // body solo pinta por debajo de la barra superior, y como el Scaffold es
+    // transparente, la franja de la barra enseñaba lo que hubiera detrás: en el
+    // armazón, su fondo; abierta como ruta propia, negro con el título encima
+    // sin contraste. Envolviendo, el degradado es continuo de arriba abajo.
+    return AppBackground(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(title: Text(_s.mode.label)),
+        body: _pool.isEmpty
             ? const Center(child: Text('No hay acordes en tu selección.'))
             : Stack(
                 children: [
@@ -314,18 +332,37 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
 
   /// Marcador de arriba: reloj (si toca), racha y acordes hechos.
   Widget _hud(BuildContext context, {bool withClock = false}) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-      child: Row(
-        children: [
-          if (withClock)
-            _Countdown(remaining: _remaining, total: _s.secondsPerChord),
-          const Spacer(),
-          StreakPill(streak: _streak),
-          const SizedBox(width: 10),
-          _counterPill(context, '$_done hechos', icon: Icons.check_rounded),
-        ],
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Reloj + racha + contador no caben en un móvil con el texto largo.
+        // En estrecho el contador se queda en el número: el "hechos" se
+        // entiende por el icono del tilde que lleva al lado.
+        final tight = constraints.maxWidth < 400;
+        return Padding(
+          padding: EdgeInsets.fromLTRB(tight ? 14 : 20, 12, tight ? 14 : 20, 0),
+          child: Row(
+            children: [
+              if (withClock)
+                _Countdown(
+                  remaining: _remaining,
+                  total: _s.secondsPerChord,
+                  skin: AppTheme.skinOf(_s.instrument),
+                ),
+              const Spacer(),
+              StreakPill(streak: _streak),
+              SizedBox(width: tight ? 6 : 10),
+              // Sin Flexible a propósito: al lado de un Spacer (que es un
+              // Expanded) las dos se reparten el hueco libre a medias y la
+              // pastilla se queda en nada. Aquí manda su tamaño natural.
+              _counterPill(
+                context,
+                tight ? '$_done' : '$_done hechos',
+                icon: Icons.check_rounded,
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -346,7 +383,12 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
             Icon(icon, size: 16, color: scheme.onSurfaceVariant),
             const SizedBox(width: 6),
           ],
-          Text(text, style: theme.textTheme.labelLarge),
+          Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelLarge,
+          ),
         ],
       ),
     );
@@ -405,24 +447,24 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
     required VoidCallback onTap,
   }) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+    final skin = AppTheme.skinOf(_s.instrument);
     return Pressable(
       onTap: onTap,
       depth: 6,
       borderRadius: 16,
-      color: scheme.primary,
-      edgeColor: Pressable.darken(scheme.primary, 0.32),
+      color: skin.base,
+      edgeColor: skin.edge(0.32),
       padding: const EdgeInsets.symmetric(vertical: 16),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(icon, color: scheme.onPrimary),
+          Icon(icon, color: skin.onBase),
           const SizedBox(width: 8),
           Text(
             label,
             style: theme.textTheme.titleMedium?.copyWith(
               fontSize: 17,
-              color: scheme.onPrimary,
+              color: skin.onBase,
             ),
           ),
         ],
@@ -525,13 +567,20 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
 }
 
 /// Cuenta atrás del modo contrarreloj: un anillo que se vacía, cambia de color
-/// (ámbar → cobre → rojo) y, en los últimos segundos, da un salto en cada
+/// (el del instrumento → cobre → rojo) y, en los últimos segundos, salta en cada
 /// tictac para meter prisa.
 class _Countdown extends StatelessWidget {
-  const _Countdown({required this.remaining, required this.total});
+  const _Countdown({
+    required this.remaining,
+    required this.total,
+    required this.skin,
+  });
 
   final int remaining;
   final int total;
+
+  /// El color del instrumento con el que se está practicando.
+  final InstrumentSkin skin;
 
   @override
   Widget build(BuildContext context) {
@@ -539,8 +588,9 @@ class _Countdown extends StatelessWidget {
     final scheme = theme.colorScheme;
     final ratio = total == 0 ? 0.0 : (remaining / total).clamp(0.0, 1.0);
     final urgent = remaining <= 3;
+    // Empieza en el color del instrumento y migra a rojo conforme aprieta.
     final color = ratio > 0.4
-        ? scheme.primary
+        ? skin.base
         : Color.lerp(AppTheme.copper, scheme.error,
             ((0.4 - ratio) / 0.4).clamp(0.0, 1.0))!;
 

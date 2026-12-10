@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
@@ -9,15 +10,31 @@ import 'grain.dart';
 ///
 /// Tiene cuatro capas, de atrás hacia delante:
 ///  1. El degradado base de madera/tinta cálida del tema.
-///  2. Tres focos de escenario (ámbar, cobre y verde agua) que derivan muy
+///  2. Una trama tenue de cuerdas verticales y, abajo a la derecha, el motivo
+///     del diagrama de acorde del logo como marca de agua. **Esto no se
+///     mueve**, así que se pinta una vez y se queda en caché.
+///  3. Tres focos de escenario (ámbar, cobre y verde agua) que derivan muy
 ///     despacio en órbitas distintas, así que la pantalla nunca está del todo
 ///     quieta ni se repite igual.
-///  3. Una trama tenue de cuerdas verticales y, abajo a la derecha, el motivo
-///     del diagrama de acorde del logo como marca de agua.
 ///  4. Grano de película ([GrainOverlay]) para quitarle el aspecto digital.
 ///
-/// Todo está pintado con [CustomPaint] y aislado en un [RepaintBoundary], y el
-/// contenido va encima sin enterarse.
+/// ## Por qué está partido en dos pinturas
+///
+/// Antes esto era un solo [CustomPainter] animado, y eso significaba repintar
+/// las cuerdas y la marca de agua **sesenta veces por segundo** para dejarlas
+/// exactamente donde estaban. En un portátil no se nota; en un móvil es
+/// batería tirada a la basura.
+///
+/// Ahora la capa quieta vive en su propio [RepaintBoundary] y se pinta una
+/// sola vez, y la de los focos se repinta mediante [CustomPainter.repaint], sin
+/// reconstruir ni un widget.
+///
+/// ## Y por qué doce veces por segundo
+///
+/// Los focos tardan cuarenta y cuatro segundos en dar la vuelta. A ese ritmo,
+/// entre dos fotogramas de sesenta por segundo se desplazan menos de un píxel:
+/// repintar tan a menudo es trabajo que nadie puede ver. A doce por segundo el
+/// movimiento sigue siendo continuo a la vista y cuesta la quinta parte.
 class AppBackground extends StatefulWidget {
   const AppBackground({super.key, required this.child});
 
@@ -29,20 +46,62 @@ class AppBackground extends StatefulWidget {
 
 class _AppBackgroundState extends State<AppBackground>
     with SingleTickerProviderStateMixin {
+  /// Lo que tarda una vuelta completa de los focos.
+  static const Duration _cycle = Duration(seconds: 44);
+
+  /// Repintados por segundo de la capa de focos.
+  static const int _fps = 12;
+
+  /// Posiciones distintas en todo el ciclo. Pasar de aquí no se ve.
+  static const int _steps = 44 * _fps;
+
   late final AnimationController _controller;
+
+  /// La fase que mira el pintor de focos. Al ser un [ValueListenable] pasado a
+  /// [CustomPainter.repaint], cada cambio repinta **solo** esa capa: no
+  /// reconstruye widgets ni toca el resto del árbol.
+  final ValueNotifier<double> _phase = ValueNotifier<double>(0);
+
+  bool _reduceMotion = false;
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 44),
-    )..repeat();
+    _controller = AnimationController(vsync: this, duration: _cycle)
+      ..addListener(_onTick);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Si el sistema pide menos movimiento, el fondo se queda quieto. No es un
+    // adorno: para quien le marea el movimiento, es la diferencia entre poder
+    // usar la app o no.
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    if (reduce == _reduceMotion && _controller.isAnimating != reduce) return;
+    _reduceMotion = reduce;
+    if (reduce) {
+      _controller.stop();
+      _phase.value = 0;
+    } else if (!_controller.isAnimating) {
+      _controller.repeat();
+    }
+  }
+
+  /// El controlador late a la frecuencia de pantalla, pero aquí solo se compara
+  /// un número: la fase sube de escalón cada 1/[_fps] de segundo, y únicamente
+  /// entonces se avisa al pintor.
+  void _onTick() {
+    final quantized = (_controller.value * _steps).floor() / _steps;
+    if (quantized != _phase.value) _phase.value = quantized;
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _controller
+      ..removeListener(_onTick)
+      ..dispose();
+    _phase.dispose();
     super.dispose();
   }
 
@@ -53,17 +112,20 @@ class _AppBackgroundState extends State<AppBackground>
       decoration: BoxDecoration(gradient: AppTheme.backgroundGradient(scheme)),
       child: Stack(
         children: [
+          // Capa quieta: una sola pintura en toda la vida de la pantalla.
           Positioned.fill(
             child: RepaintBoundary(
               child: IgnorePointer(
-                child: AnimatedBuilder(
-                  animation: _controller,
-                  builder: (context, _) => CustomPaint(
-                    painter: _StagePainter(
-                      t: _controller.value,
-                      scheme: scheme,
-                    ),
-                  ),
+                child: CustomPaint(painter: _TexturePainter(scheme: scheme)),
+              ),
+            ),
+          ),
+          // Capa viva: se repinta sola, aislada del resto.
+          Positioned.fill(
+            child: RepaintBoundary(
+              child: IgnorePointer(
+                child: CustomPaint(
+                  painter: _LightsPainter(phase: _phase, scheme: scheme),
                 ),
               ),
             ),
@@ -82,17 +144,19 @@ class _AppBackgroundState extends State<AppBackground>
   }
 }
 
-class _StagePainter extends CustomPainter {
-  _StagePainter({required this.t, required this.scheme});
+/// Los tres focos de escenario que derivan. La única capa que se mueve.
+class _LightsPainter extends CustomPainter {
+  _LightsPainter({required this.phase, required this.scheme})
+      : super(repaint: phase);
 
   /// Fase de la animación, 0 → 1 y vuelta a empezar.
-  final double t;
+  final ValueListenable<double> phase;
   final ColorScheme scheme;
 
   @override
   void paint(Canvas canvas, Size size) {
     final dark = scheme.brightness == Brightness.dark;
-    final a = t * 2 * math.pi;
+    final a = phase.value * 2 * math.pi;
     final short = size.shortestSide;
 
     void light(Color color, double cx, double cy, double radius, double alpha) {
@@ -132,7 +196,22 @@ class _StagePainter extends CustomPainter {
       short * 0.62,
       dark ? 0.10 : 0.07,
     );
+  }
 
+  /// La fase ya dispara el repintado por [CustomPainter.repaint]; aquí solo
+  /// queda reaccionar a un cambio de tema.
+  @override
+  bool shouldRepaint(covariant _LightsPainter old) => old.scheme != scheme;
+}
+
+/// Cuerdas y marca de agua: la capa que nunca se mueve.
+class _TexturePainter extends CustomPainter {
+  const _TexturePainter({required this.scheme});
+
+  final ColorScheme scheme;
+
+  @override
+  void paint(Canvas canvas, Size size) {
     _paintStrings(canvas, size);
     _paintWatermark(canvas, size);
   }
@@ -158,9 +237,8 @@ class _StagePainter extends CustomPainter {
   /// El motivo del logo (cuerdas, trastes y tres dedos) como marca de agua
   /// grande, girada, en la esquina inferior derecha.
   void _paintWatermark(Canvas canvas, Size size) {
-    final color = AppTheme.texture(scheme).withValues(
-      alpha: AppTheme.texture(scheme).a * 1.6,
-    );
+    final base = AppTheme.texture(scheme);
+    final color = base.withValues(alpha: base.a * 1.6);
     final side = size.shortestSide * 0.62;
 
     canvas.save();
@@ -210,6 +288,5 @@ class _StagePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _StagePainter old) =>
-      old.t != t || old.scheme != scheme;
+  bool shouldRepaint(covariant _TexturePainter old) => old.scheme != scheme;
 }
