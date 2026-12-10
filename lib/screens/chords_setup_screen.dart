@@ -8,6 +8,7 @@ import '../services/chord_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_background.dart';
 import '../widgets/pressable.dart';
+import '../widgets/selectable_card.dart';
 import 'chord_practice_screen.dart';
 
 /// Configuración de la práctica, montada como **tres pasos** en vez de un
@@ -795,45 +796,6 @@ class _Footer extends StatelessWidget {
 // =============================================================================
 
 /// Marca de selección redonda, con rebote al aparecer.
-class _Check extends StatelessWidget {
-  const _Check({required this.selected, this.size = 28, this.color});
-  final bool selected;
-  final double size;
-
-  /// Color del tilde. Sin él, el primario del tema; con él, el del instrumento.
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final tick = color ?? scheme.primary;
-    // Sobre un color claro se escribe oscuro y al contrario, calculado y no
-    // elegido a ojo, que las pieles de instrumento varían mucho de luminosidad.
-    final onTick = ThemeData.estimateBrightnessForColor(tick) == Brightness.dark
-        ? Colors.white
-        : const Color(0xFF2B1700);
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: selected ? tick : Colors.transparent,
-        shape: BoxShape.circle,
-        border: Border.all(
-          color: selected ? tick : scheme.outlineVariant,
-          width: 2,
-        ),
-      ),
-      child: AnimatedScale(
-        duration: const Duration(milliseconds: 240),
-        curve: Curves.elasticOut,
-        scale: selected ? 1 : 0,
-        child: Icon(Icons.check_rounded, size: size * 0.6, color: onTick),
-      ),
-    );
-  }
-}
-
 /// Tarjeta grande de instrumento, con el número de acordes disponibles.
 class _InstrumentCard extends StatelessWidget {
   const _InstrumentCard({
@@ -866,22 +828,20 @@ class _InstrumentCard extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
 
-    return Pressable(
+    return SelectableCard(
+      selected: selected,
       onTap: onTap,
+      accent: _skin.base,
       depth: 6,
       borderRadius: 22,
-      color: selected ? _skin.tint(scheme, 0.14) : scheme.surfaceContainerLow,
-      edgeColor: selected ? _skin.edge(0.42) : null,
-      border: Border.all(
-        color: selected ? _skin.base : scheme.outlineVariant,
-        width: selected ? 2.5 : 1,
-      ),
+      tintAmount: 0.14,
+      edgeDarken: 0.42,
       padding: const EdgeInsets.fromLTRB(22, 26, 22, 22),
       child: Column(
         children: [
           Align(
             alignment: Alignment.topRight,
-            child: _Check(selected: selected, size: 24, color: _skin.base),
+            child: SelectionCheck(selected: selected, size: 24, color: _skin.base),
           ),
           Container(
             width: 76,
@@ -966,19 +926,13 @@ class _ModeCard extends StatelessWidget {
     final scheme = theme.colorScheme;
     final gradient = _gradients[mode]!;
 
-    return Pressable(
+    return SelectableCard(
+      selected: selected,
       onTap: onTap,
       depth: 6,
       borderRadius: 22,
+      tintAmount: 0.08,
       padding: EdgeInsets.zero,
-      color: selected
-          ? Color.lerp(scheme.surface, scheme.primary, 0.08)!
-          : scheme.surfaceContainerLow,
-      edgeColor: selected ? Pressable.darken(scheme.primary, 0.38) : null,
-      border: Border.all(
-        color: selected ? scheme.primary : scheme.outlineVariant,
-        width: selected ? 2.5 : 1,
-      ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(19),
         child: Column(
@@ -1215,18 +1169,12 @@ class _CategoryCard extends StatelessWidget {
     final scheme = theme.colorScheme;
     final empty = count == 0;
 
-    return Pressable(
+    return SelectableCard(
+      selected: selected,
       onTap: empty ? null : onTap,
       depth: 5,
       borderRadius: 18,
-      color: selected
-          ? Color.lerp(scheme.surface, scheme.primary, 0.12)!
-          : scheme.surfaceContainerLow,
-      edgeColor: selected ? Pressable.darken(scheme.primary, 0.36) : null,
-      border: Border.all(
-        color: selected ? scheme.primary : scheme.outlineVariant,
-        width: selected ? 2.5 : 1,
-      ),
+      edgeDarken: 0.36,
       padding: const EdgeInsets.fromLTRB(16, 15, 14, 15),
       child: Opacity(
         opacity: empty ? 0.45 : 1,
@@ -1250,7 +1198,7 @@ class _CategoryCard extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            _Check(selected: selected, size: 24),
+            SelectionCheck(selected: selected, size: 24),
           ],
         ),
       ),
