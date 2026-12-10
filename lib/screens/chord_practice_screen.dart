@@ -340,24 +340,36 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
         final tight = constraints.maxWidth < 400;
         return Padding(
           padding: EdgeInsets.fromLTRB(tight ? 14 : 20, 12, tight ? 14 : 20, 0),
+          // Separa con spaceBetween en vez de con un Spacer. Un Spacer es un
+          // Expanded, así que cualquier Flexible hermano se repartiría con él
+          // el hueco libre a medias y la pastilla se quedaría en nada. Sin
+          // Spacer, el grupo de la derecha puede encoger cuando hace falta.
           child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               if (withClock)
                 _Countdown(
                   remaining: _remaining,
                   total: _s.secondsPerChord,
                   skin: AppTheme.skinOf(_s.instrument),
+                )
+              else
+                const SizedBox.shrink(),
+              Flexible(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    StreakPill(streak: _streak),
+                    SizedBox(width: tight ? 6 : 10),
+                    Flexible(
+                      child: _counterPill(
+                        context,
+                        tight ? '$_done' : '$_done hechos',
+                        icon: Icons.check_rounded,
+                      ),
+                    ),
+                  ],
                 ),
-              const Spacer(),
-              StreakPill(streak: _streak),
-              SizedBox(width: tight ? 6 : 10),
-              // Sin Flexible a propósito: al lado de un Spacer (que es un
-              // Expanded) las dos se reparten el hueco libre a medias y la
-              // pastilla se queda en nada. Aquí manda su tamaño natural.
-              _counterPill(
-                context,
-                tight ? '$_done' : '$_done hechos',
-                icon: Icons.check_rounded,
               ),
             ],
           ),
@@ -383,11 +395,15 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
             Icon(icon, size: 16, color: scheme.onSurfaceVariant),
             const SizedBox(width: 6),
           ],
-          Text(
-            text,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.labelLarge,
+          // El ellipsis de arriba no servía de nada: dentro de un Row con
+          // mainAxisSize.min el texto siempre pedía su ancho natural.
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelLarge,
+            ),
           ),
         ],
       ),

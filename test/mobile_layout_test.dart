@@ -18,6 +18,11 @@ import 'package:acordia/theme/app_theme.dart';
 const Size _movilPequeno = Size(360, 640);
 const Size _movilNormal = Size(390, 844);
 
+/// 320 px es el suelo histórico de Android, y además es más estrecho que
+/// cualquier ventana que alguien arrastre en el escritorio. Si entra aquí,
+/// entra en todas partes.
+const Size _estrechoExtremo = Size(320, 640);
+
 ChordService _diskService() {
   final g = File('assets/chords/guitar.json').readAsStringSync();
   final p = File('assets/chords/piano.json').readAsStringSync();
@@ -55,7 +60,7 @@ void main() {
   // Un desborde en Flutter revienta el test por su cuenta, así que basta con
   // recorrer las pantallas al tamaño correcto para que quede demostrado.
 
-  for (final size in [_movilPequeno, _movilNormal]) {
+  for (final size in [_estrechoExtremo, _movilPequeno, _movilNormal]) {
     final nombre = '${size.width.toInt()}×${size.height.toInt()}';
 
     testWidgets('la configuración entra completa en $nombre', (tester) async {
