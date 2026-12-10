@@ -234,7 +234,7 @@ class _TexturePainter extends CustomPainter {
     }
   }
 
-  /// El motivo del logo (cuerdas, trastes y tres dedos) como marca de agua
+  /// El motivo del logo (el Fa con cejilla) como marca de agua
   /// grande, girada, en la esquina inferior derecha.
   void _paintWatermark(Canvas canvas, Size size) {
     final base = AppTheme.texture(scheme);
@@ -276,10 +276,20 @@ class _TexturePainter extends CustomPainter {
 
     final dot = Paint()..color = color;
     final r = side * 0.052;
+
+    // La cejilla del Fa, igual que en el logotipo.
+    canvas.drawLine(
+      Offset(xs.first, ys[0]),
+      Offset(xs.last, ys[0]),
+      Paint()
+        ..color = color
+        ..strokeWidth = r * 1.9
+        ..strokeCap = StrokeCap.round,
+    );
     for (final c in [
-      Offset(xs[1], ys[1]),
-      Offset(xs[2], ys[0]),
       Offset(xs[3], ys[1]),
+      Offset(xs[1], ys[2]),
+      Offset(xs[2], ys[2]),
     ]) {
       canvas.drawCircle(c, r, dot);
     }

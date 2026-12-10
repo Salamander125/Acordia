@@ -3,7 +3,12 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 
 /// El logotipo de Acordia: una baldosa con el degradado de marca y, dentro,
-/// el motivo de un diagrama de acorde (cuerdas, trastes y tres dedos puestos).
+/// el diagrama de un **Fa con cejilla**.
+///
+/// El acorde no es casual. El Fa es la primera pared contra la que choca todo
+/// el que empieza con la guitarra, y la cejilla cruzando el mástil se reconoce
+/// de un vistazo incluso a tamaño de icono. Antes había tres dedos sueltos
+/// formando un triángulo, que es un Re: correcto, pero no dice nada.
 ///
 /// Sabe **dibujarse a sí mismo**: con [progress] entre 0 y 1 la baldosa crece,
 /// las líneas de la rejilla se extienden desde su centro hacia los extremos y
@@ -186,16 +191,31 @@ class _BrandMarkPainter extends CustomPainter {
       );
     }
 
-    // 3. Los dedos: aparecen con rebote, uno detrás de otro.
-    final dots = [
-      Offset(xs[1], ys[1]),
-      Offset(xs[2], ys[0]),
-      Offset(xs[3], ys[1]),
-    ];
     final r = s * 0.085;
+
+    // 3. La cejilla: barre el mástil de lado a lado, como se hace de verdad.
+    final barre = Curves.easeOutCubic.transform(_seg(p, 0.50, 0.76));
+    if (barre > 0) {
+      final x0 = xs.first;
+      canvas.drawLine(
+        Offset(x0, ys[0]),
+        Offset(x0 + (xs.last - x0) * barre, ys[0]),
+        Paint()
+          ..color = Colors.white
+          ..strokeWidth = r * 1.9
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+
+    // 4. Los otros tres dedos, con rebote y uno detrás de otro.
+    final dots = [
+      Offset(xs[3], ys[1]),
+      Offset(xs[1], ys[2]),
+      Offset(xs[2], ys[2]),
+    ];
     for (var i = 0; i < dots.length; i++) {
       final f = Curves.elasticOut.transform(
-        _seg(p, 0.58 + i * 0.09, 0.58 + i * 0.09 + 0.40),
+        _seg(p, 0.64 + i * 0.07, 0.64 + i * 0.07 + 0.36),
       );
       if (f <= 0) continue;
       canvas.drawCircle(dots[i], r * f, Paint()..color = Colors.white);
