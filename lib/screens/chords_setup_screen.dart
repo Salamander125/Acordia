@@ -329,14 +329,14 @@ class _ChordsSetupScreenState extends State<ChordsSetupScreen> {
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 840;
 
+        // Tocar un modo ya no lo elige a ciegas: despliega su ficha con la
+        // descripción, y desde ahí se decide si quedárselo.
         _ModeCard card(PracticeMode mode, {required bool compact}) => _ModeCard(
               mode: mode,
               selected: _settings.mode == mode,
               detail: _modeDetail(mode),
               compact: compact,
-              onTap: () => _pick(
-                () => _settings = _settings.copyWith(mode: mode),
-              ),
+              onTap: () => _openModeSheet(mode),
             );
 
         // En escritorio caben todas en fila; el paso hace scroll como el resto.
@@ -386,6 +386,42 @@ class _ChordsSetupScreenState extends State<ChordsSetupScreen> {
       case PracticeMode.hastaAcertar:
         return 'No pasa hasta que lo des por tocado';
     }
+  }
+
+  /// Despliega la ficha de un modo: su descripción y el botón para quedárselo.
+  /// Se tiñe del instrumento activo, como el resto del asistente. Al elegir,
+  /// cierra la ficha y hace lo mismo que antes hacía el toque directo: fija el
+  /// modo y pasa al siguiente paso.
+  void _openModeSheet(PracticeMode mode) {
+    final brightness = Theme.of(context).brightness;
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: false,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => Theme(
+        data: AppTheme.themeFor(
+          skin: AppTheme.skinOf(_settings.instrument),
+          brightness: brightness,
+        ),
+        child: Builder(
+          builder: (themedContext) => Container(
+            decoration: BoxDecoration(
+              color: Theme.of(themedContext).colorScheme.surfaceContainerLow,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            child: _ModePreviewSheet(
+              mode: mode,
+              detail: _modeDetail(mode),
+              onChoose: () {
+                Navigator.of(sheetContext).pop();
+                _pick(() => _settings = _settings.copyWith(mode: mode));
+              },
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   // ---------------------------------------------------------------------------

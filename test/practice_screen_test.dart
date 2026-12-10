@@ -48,6 +48,9 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Contrarreloj'));
     await settleStep(tester);
+    // Tocar el modo despliega su ficha; se confirma con el botón.
+    await tester.tap(find.text('Elegir este modo'));
+    await settleStep(tester);
 
     // Paso 3: categorías, recuento y botón de empezar.
     expect(find.text('¿Con qué acordes?'), findsOneWidget);

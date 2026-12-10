@@ -659,8 +659,22 @@ class _InstrumentCard extends StatelessWidget {
   }
 }
 
+/// El degradado propio de cada modo, compartido por la tarjeta y la ficha que
+/// se despliega al tocarla.
+const Map<PracticeMode, List<Color>> _modeGradients = {
+  PracticeMode.descubrimiento: AppTheme.coolGradient,
+  PracticeMode.contrarreloj: [Color(0xFFFFC94D), Color(0xFFF5A524)],
+  PracticeMode.hastaAcertar: [Color(0xFFE8743C), Color(0xFFC2410C)],
+};
+
+const Map<PracticeMode, IconData> _modeDetailIcons = {
+  PracticeMode.descubrimiento: Icons.explore_rounded,
+  PracticeMode.contrarreloj: Icons.timer_rounded,
+  PracticeMode.hastaAcertar: Icons.verified_rounded,
+};
+
 /// Tarjeta de modo de práctica, con ilustración propia arriba: la carta que
-/// eliges como quien elige modo de juego.
+/// tocas para desplegar su descripción y decidir si te quedas con ella.
 class _ModeCard extends StatelessWidget {
   const _ModeCard({
     required this.mode,
@@ -676,20 +690,8 @@ class _ModeCard extends StatelessWidget {
   final VoidCallback onTap;
 
   /// Compacta: para la rejilla de dos columnas del móvil. La ilustración se
-  /// reescala (ocupa el hueco que quede) y el texto se recorta a lo esencial.
+  /// reescala y la tarjeta se queda solo con su ilustración y su nombre.
   final bool compact;
-
-  static const Map<PracticeMode, List<Color>> _gradients = {
-    PracticeMode.descubrimiento: AppTheme.coolGradient,
-    PracticeMode.contrarreloj: [Color(0xFFFFC94D), Color(0xFFF5A524)],
-    PracticeMode.hastaAcertar: [Color(0xFFE8743C), Color(0xFFC2410C)],
-  };
-
-  static const Map<PracticeMode, IconData> _detailIcons = {
-    PracticeMode.descubrimiento: Icons.explore_rounded,
-    PracticeMode.contrarreloj: Icons.timer_rounded,
-    PracticeMode.hastaAcertar: Icons.verified_rounded,
-  };
 
   /// La ilustración con su insignia "ELEGIDO": el mismo motivo a los dos
   /// tamaños, solo cambia la caja donde vive (alta fija o la que sobra).
@@ -735,7 +737,7 @@ class _ModeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final gradient = _gradients[mode]!;
+    final gradient = _modeGradients[mode]!;
 
     final inner = ClipRRect(
         borderRadius: BorderRadius.circular(compact ? 17 : 19),
@@ -746,50 +748,53 @@ class _ModeCard extends StatelessWidget {
             SizedBox(height: compact ? 92 : 132, child: _art(theme, gradient)),
             Padding(
               padding: compact
-                  ? const EdgeInsets.fromLTRB(12, 10, 12, 11)
+                  ? const EdgeInsets.fromLTRB(12, 10, 12, 12)
                   : const EdgeInsets.fromLTRB(18, 16, 18, 18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    mode.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: compact
-                        ? theme.textTheme.titleSmall
-                        : theme.textTheme.titleLarge,
-                  ),
-                  // La descripción larga solo en grande: en compacto el detalle
-                  // de abajo ya dice lo justo y la tarjeta se mantiene baja.
-                  if (!compact) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      mode.description,
-                      style: theme.textTheme.bodySmall?.copyWith(height: 1.35),
-                    ),
-                  ],
-                  SizedBox(height: compact ? 5 : 14),
-                  Row(
-                    children: [
-                      Icon(_detailIcons[mode],
-                          size: compact ? 13 : 15, color: gradient.last),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          detail,
+              // En compacto, solo el nombre: la descripción y el detalle se ven
+              // al tocar la tarjeta, cuando se despliega la ficha para decidir.
+              child: compact
+                  ? Text(
+                      mode.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.titleSmall,
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          mode.label,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: (compact
-                                  ? theme.textTheme.labelSmall
-                                  : theme.textTheme.labelMedium)
-                              ?.copyWith(color: scheme.onSurfaceVariant),
+                          style: theme.textTheme.titleLarge,
                         ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                        const SizedBox(height: 6),
+                        Text(
+                          mode.description,
+                          style:
+                              theme.textTheme.bodySmall?.copyWith(height: 1.35),
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Icon(_modeDetailIcons[mode],
+                                size: 15, color: gradient.last),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                detail,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelMedium
+                                    ?.copyWith(color: scheme.onSurfaceVariant),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
             ),
           ],
         ),
@@ -812,6 +817,84 @@ class _ModeCard extends StatelessWidget {
               ),
             )
           : inner,
+    );
+  }
+}
+
+/// La ficha que se despliega al tocar un modo: su ilustración, la descripción
+/// completa y el botón para quedarse con él. Así no se elige a ciegas de un
+/// toque: ves qué hace cada modo y entonces decides.
+class _ModePreviewSheet extends StatelessWidget {
+  const _ModePreviewSheet({
+    required this.mode,
+    required this.detail,
+    required this.onChoose,
+  });
+
+  final PracticeMode mode;
+  final String detail;
+  final VoidCallback onChoose;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final gradient = _modeGradients[mode]!;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: scheme.outlineVariant,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: SizedBox(
+                height: 120,
+                child: CustomPaint(
+                  painter: _ModeArtPainter(mode: mode, colors: gradient),
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            Text(mode.label, style: theme.textTheme.headlineSmall),
+            const SizedBox(height: 8),
+            Text(
+              mode.description,
+              style: theme.textTheme.bodyMedium
+                  ?.copyWith(color: scheme.onSurfaceVariant, height: 1.4),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Icon(_modeDetailIcons[mode], size: 16, color: gradient.last),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(detail, style: theme.textTheme.labelLarge),
+                ),
+              ],
+            ),
+            const SizedBox(height: 22),
+            FilledButton.icon(
+              onPressed: onChoose,
+              icon: const Icon(Icons.play_arrow_rounded),
+              label: const Text('Elegir este modo'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -1103,12 +1186,13 @@ class _SecondsCard extends StatelessWidget {
               ),
             ],
           ),
+          // Sin `label`: la burbuja que salía al arrastrar repetía el número
+          // que ya se ve a la derecha, fijo. Un dato dos veces sobra.
           Slider(
             min: 3,
             max: 20,
             divisions: 17,
             value: seconds.toDouble(),
-            label: '$seconds s',
             onChanged: (v) => onChanged(v.round()),
           ),
         ],
