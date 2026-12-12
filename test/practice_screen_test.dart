@@ -52,8 +52,8 @@ void main() {
     await tester.tap(find.text('Elegir este modo'));
     await settleStep(tester);
 
-    // Paso 3: categorías, recuento y botón de empezar.
-    expect(find.text('¿Con qué acordes?'), findsOneWidget);
+    // Paso 3: niveles, recuento y botón de empezar.
+    expect(find.text('¿Por dónde vas?'), findsOneWidget);
     expect(find.text('Empezar'), findsOneWidget);
     expect(find.textContaining('acordes en tu selección'), findsOneWidget);
     // El tiempo por acorde solo sale si el modo es contrarreloj.

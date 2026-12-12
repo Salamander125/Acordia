@@ -11,9 +11,20 @@
 ///  2. CADA nota del acorde está presente de verdad (la más floja supera un
 ///     mínimo): así un acorde al que le falta la tercera no cuela.
 ///
+/// Ese mínimo por nota **se adapta al número de notas**, que es la clave para
+/// que los acordes gordos se reconozcan igual de bien. La energía total suma 1 y
+/// se reparte entre las notas: 3 notas ≈ 0,33 cada una, pero una trecena de 6
+/// notas ≈ 0,16 cada una. Con un listón fijo, a los acordes grandes se les caía
+/// la nota más floja por debajo y no colaban aunque estuvieran bien tocados. Por
+/// eso el mínimo es una fracción de lo que le toca de media a cada nota
+/// (`enFoco / nº de notas`), con un suelo absoluto bajito para que el ruido o el
+/// silencio no se cuelen.
+///
 /// Dart puro, sin dependencias ni interfaz: fácil de probar y de reutilizar en
 /// cualquier modo (Precisión, Muerte súbita, Progresión…).
 library;
+
+import 'dart:math' as math;
 
 /// Resultado de evaluar una ventana de audio contra un acorde objetivo.
 class ResultadoAcorde {
@@ -36,14 +47,21 @@ class ResultadoAcorde {
 
 class ValidadorAcorde {
   const ValidadorAcorde({
-    this.umbralFoco = 0.72,
-    this.umbralNota = 0.05,
+    this.umbralFoco = 0.6,
+    this.ratioNota = 0.3,
+    this.umbralNota = 0.02,
   });
 
   /// Energía mínima concentrada en las notas del acorde para aceptarlo.
   final double umbralFoco;
 
-  /// Energía mínima que debe tener cada nota del acorde por separado.
+  /// Fracción de la energía media por nota (`enFoco / nº notas`) que debe tener
+  /// la nota más floja. Con 0.4, cada nota tiene que sonar al menos al 40% de su
+  /// parte justa; una que falta (energía ~0) no llega y el acorde no cuela.
+  final double ratioNota;
+
+  /// Suelo absoluto del mínimo por nota: por debajo de esto no se da por
+  /// presente ninguna nota, pase lo que pase, para que el ruido no cuele.
   final double umbralNota;
 
   /// Evalúa un [chroma] (12 valores normalizados a suma 1, clase 0 = C) contra
@@ -59,7 +77,10 @@ class ValidadorAcorde {
       enFoco += e;
       if (e < peor) peor = e;
     }
-    final coincide = enFoco >= umbralFoco && peor >= umbralNota;
+    // El mínimo por nota se adapta al tamaño del acorde: una fracción de lo que
+    // le toca de media a cada nota, con un suelo absoluto por si acaso.
+    final minimoNota = math.max(umbralNota, ratioNota * enFoco / notas.length);
+    final coincide = enFoco >= umbralFoco && peor >= minimoNota;
     return ResultadoAcorde(enFoco: enFoco, peorNota: peor, coincide: coincide);
   }
 }

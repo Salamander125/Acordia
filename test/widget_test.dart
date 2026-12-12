@@ -22,15 +22,15 @@ void main() {
     // Accesos a las secciones.
     expect(find.text('¿Qué practicamos hoy?'), findsOneWidget);
     expect(find.text('Canciones'), findsOneWidget);
-    expect(find.text('Entrenador de acordes'), findsOneWidget);
+    expect(find.text('A tocar acordes'), findsOneWidget);
     expect(find.text('Afinador'), findsOneWidget);
     // La lista es perezosa: hay que bajar hasta la última tarjeta.
     await tester.scrollUntilVisible(
-      find.text('Tu progreso'),
+      find.text('Tus logros'),
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Tu progreso'), findsOneWidget);
+    expect(find.text('Tus logros'), findsOneWidget);
   });
 
   testWidgets('Pulsar un acceso navega a la sección correspondiente',
@@ -44,7 +44,7 @@ void main() {
     );
     await tester.pump();
 
-    await tester.tap(find.text('Entrenador de acordes'));
+    await tester.tap(find.text('A tocar acordes'));
     expect(navigatedTo, 1);
 
     await tester.tap(find.text('Canciones'));

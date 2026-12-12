@@ -6,8 +6,8 @@ import '../models/chord_voicing.dart';
 ///
 /// Dibuja las 6 cuerdas (la 6ª/grave a la izquierda), los trastes, los puntos
 /// con el número de dedo, el arco de cejilla y, sobre la cejuela, las marcas de
-/// cuerda al aire (O) o muteada (X). Si la posición no empieza en el primer
-/// traste, muestra el número de traste inicial a la izquierda.
+/// cuerda al aire (O) o muteada (X). El número de cada traste va siempre a la
+/// izquierda, para que nunca haya duda de en qué traste cae cada punto.
 class GuitarChordDiagram extends StatelessWidget {
   const GuitarChordDiagram({
     super.key,
@@ -18,7 +18,7 @@ class GuitarChordDiagram extends StatelessWidget {
   final GuitarVoicing voicing;
   final double width;
 
-  static const double _leftPad = 24;
+  static const double _leftPad = 30;
   static const double _rightPad = 12;
   static const double _markerArea = 26;
   static const double _bottomPad = 8;
@@ -132,13 +132,16 @@ class _GuitarDiagramPainter extends CustomPainter {
       );
     }
 
-    // Etiqueta del traste inicial si no es posición abierta.
-    if (!isOpenPosition) {
+    // Número de cada traste a la izquierda, siempre: así nunca hay duda de en
+    // qué traste cae cada punto (en posición abierta son 1,2,3…; si empieza más
+    // arriba, se cuenta desde el traste base).
+    for (var j = 1; j <= fretsShown; j++) {
+      final fret = isOpenPosition ? j : voicing.baseFret + j - 1;
       _text(
         canvas,
-        '${voicing.baseFret}',
-        Offset(_leftPad * 0.45, fretLineY(0) + rowSpacing * 0.5),
-        rowSpacing * 0.42,
+        '$fret',
+        Offset(_leftPad * 0.42, fretLineY(j - 1) + rowSpacing * 0.5),
+        rowSpacing * 0.3,
         label,
       );
     }

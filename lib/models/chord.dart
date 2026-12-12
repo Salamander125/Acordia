@@ -57,19 +57,64 @@ int? pitchClassOf(String note) {
 /// Nombre canónico de una clase de altura 0-11.
 String noteNameOf(int pitchClass) => kCanonicalNoteNames[pitchClass % 12];
 
-/// Categorías para agrupar y filtrar los acordes durante la práctica.
-enum ChordCategory {
-  esenciales('Esenciales'),
-  septimas('Séptimas'),
-  suspendidos('Suspendidos'),
-  sextasYAnadidos('Sextas y añadidos'),
-  disminuidosYAumentados('Disminuidos y aumentados'),
-  extendidos('Extendidos');
+/// Un peldaño del **dial de dificultad**, con su nombre y qué entra en él.
+///
+/// La dificultad no se agrupa por tipo de acorde (eso daba saltos enormes: 29
+/// séptimas de golpe), sino por lo difícil que es **de tocar**, en una escala
+/// continua (ver `ChordService.dificultadDe`). El dial es cumulativo: eliges
+/// hasta qué peldaño llegas y practicas todos los acordes hasta esa dificultad,
+/// así la rampa sube de poco en poco en vez de duplicarse de un tirón.
+class NivelDial {
+  const NivelDial(this.nombre, this.descripcion);
 
-  const ChordCategory(this.label);
+  final String nombre;
+  final String descripcion;
+}
 
-  /// Nombre legible de la categoría.
-  final String label;
+/// Los peldaños del dial, de más fácil (índice 0 = nivel 1) a más difícil. Su
+/// longitud es [ChordService.nivelesDificultad].
+const List<NivelDial> nivelesDial = [
+  NivelDial(
+    'Primeros acordes',
+    'Los abiertos más fáciles: Mi, La, Sol, Re y sus menores, con alguna séptima suelta.',
+  ),
+  NivelDial(
+    'Soltándome',
+    'Entran el Do, el Re menor y las primeras séptimas y suspendidos al aire.',
+  ),
+  NivelDial(
+    'Me defiendo',
+    'Formas abiertas más exigentes y los primeros estirones.',
+  ),
+  NivelDial(
+    'Cejillas a la vista',
+    'Aparecen las cejillas y los acordes a cuatro dedos.',
+  ),
+  NivelDial(
+    'Manos hechas',
+    'Cejillas por el mástil y acordes con color: sextas, novenas, suspendidos…',
+  ),
+  NivelDial(
+    'Sin piedad',
+    'El catálogo entero: disminuidos, aumentados y extensiones (9, 11, 13).',
+  ),
+];
+
+/// Complejidad "de concepto" de una calidad de acorde, al margen de la forma.
+enum ComplejidadCalidad { base, intermedia, avanzada }
+
+/// Clasifica una calidad por su concepto musical (no por cómo se toca):
+///  - base: mayor y menor.
+///  - intermedia: séptimas, suspendidos, sextas y el power chord.
+///  - avanzada: disminuidos, aumentados, m7b5, mMaj7 y las extensiones.
+ComplejidadCalidad complejidadDe(String qualityId) {
+  const base = {'major', 'minor'};
+  const intermedia = {
+    'dom7', 'maj7', 'min7', 'sus2', 'sus4', 'dom7sus4', 'sixth', 'min6', 'power',
+  };
+  if (base.contains(qualityId)) return ComplejidadCalidad.base;
+  if (intermedia.contains(qualityId)) return ComplejidadCalidad.intermedia;
+  return ComplejidadCalidad.avanzada;
 }
 
 /// Una calidad (o tipo) de acorde: la "forma" independiente de la tónica.
@@ -360,60 +405,6 @@ class ChordQualities {
     }
     return null;
   }
-}
-
-/// Pertenencia de cada calidad a una categoría. Se mantiene aparte del catálogo
-/// para no repetir campos en cada entrada; un test comprueba que cubre todas
-/// las calidades exactamente una vez.
-class ChordCategoryInfo {
-  ChordCategoryInfo._();
-
-  static const Map<ChordCategory, List<String>> qualityIds = {
-    ChordCategory.esenciales: ['major', 'minor', 'power'],
-    ChordCategory.septimas: ['dom7', 'maj7', 'min7', 'm7b5', 'mmaj7'],
-    ChordCategory.suspendidos: ['sus2', 'sus4', 'dom7sus4'],
-    ChordCategory.sextasYAnadidos: [
-      'sixth',
-      'min6',
-      'sixNine',
-      'minSixNine',
-      'add9',
-    ],
-    ChordCategory.disminuidosYAumentados: ['dim', 'dim7', 'aug', 'aug7'],
-    ChordCategory.extendidos: [
-      'dom9',
-      'maj9',
-      'min9',
-      'dom11',
-      'maj11',
-      'min11',
-      'dom13',
-      'maj13',
-    ],
-  };
-
-  /// Categoría a la que pertenece una calidad (por su id), o `null` si ninguna.
-  static ChordCategory? categoryOf(String qualityId) {
-    for (final entry in qualityIds.entries) {
-      if (entry.value.contains(qualityId)) return entry.key;
-    }
-    return null;
-  }
-
-  /// Calidades de una categoría, en el orden en que aparecen en el catálogo.
-  static List<ChordQuality> qualitiesOf(ChordCategory category) {
-    final ids = qualityIds[category] ?? const <String>[];
-    return ids
-        .map(ChordQualities.byId)
-        .whereType<ChordQuality>()
-        .toList(growable: false);
-  }
-
-  /// Categorías seleccionadas al empezar: las más útiles para practicar.
-  static const Set<ChordCategory> defaults = {
-    ChordCategory.esenciales,
-    ChordCategory.septimas,
-  };
 }
 
 /// Un acorde concreto: una tónica (clase de altura 0-11) más una calidad.

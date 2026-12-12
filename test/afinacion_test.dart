@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:acordia/models/afinacion.dart';
+import 'package:acordia/services/afinacion_repository.dart';
 
 void main() {
   test('La referencia La4 = 440 Hz es MIDI 69', () {
@@ -50,5 +52,93 @@ void main() {
     expect(etiquetaOffset(-2), '1 tono abajo');
     expect(etiquetaOffset(-3), '1 tono y medio abajo');
     expect(etiquetaOffset(2), '1 tono arriba');
+  });
+
+  test('La clave distingue presets (por nombre) de las mías (por id)', () {
+    expect(afinacionesGuitarra.first.clave, 'preset:Estándar');
+    const mia = Afinacion('Mi dropeada', [38, 45, 50, 55, 59, 64], id: 'abc');
+    expect(mia.clave, 'custom:abc');
+    expect(mia.esMia, isTrue);
+    expect(afinacionesGuitarra.first.esMia, isFalse);
+  });
+
+  test('JSON de una afinación mía va y vuelve sin perder nada', () {
+    const mia = Afinacion('Mi afinación', [40, 45, 50, 55, 59, 64], id: 'x1');
+    final ida = Afinacion.fromJson(mia.toJson());
+    expect(ida.id, 'x1');
+    expect(ida.nombre, 'Mi afinación');
+    expect(ida.cuerdas, [40, 45, 50, 55, 59, 64]);
+    expect(ida.esMia, isTrue);
+  });
+
+  group('AfinacionRepository', () {
+    setUp(() => SharedPreferences.setMockInitialValues({}));
+
+    Afinacion mia(String id, String nombre) =>
+        Afinacion(nombre, const [38, 45, 50, 55, 59, 64], id: id);
+
+    test('De fábrica: cinco a mano y ninguna mía', () async {
+      final repo = AfinacionRepository();
+      await repo.load();
+      expect(repo.mias, isEmpty);
+      expect(repo.rapidas.map((a) => a.nombre).toList(),
+          ['Estándar', 'Drop D', 'Open G', 'Open D', 'DADGAD']);
+      expect(repo.biblioteca.length, afinacionesGuitarra.length);
+    });
+
+    test('Guardar una mía la añade a mis afinaciones y al acceso rápido',
+        () async {
+      final repo = AfinacionRepository();
+      await repo.load();
+      final a = mia('m1', 'La mía');
+      await repo.guardarMia(a);
+      expect(repo.mias.single.nombre, 'La mía');
+      expect(repo.estaEnRapidas(a), isTrue);
+      expect(repo.rapidas.any((x) => x.clave == a.clave), isTrue);
+      expect(repo.biblioteca.length, afinacionesGuitarra.length + 1);
+    });
+
+    test('Borrar una mía la quita de todo', () async {
+      final repo = AfinacionRepository();
+      await repo.load();
+      final a = mia('m1', 'La mía');
+      await repo.guardarMia(a);
+      await repo.borrarMia('m1');
+      expect(repo.mias, isEmpty);
+      expect(repo.estaEnRapidas(a), isFalse);
+    });
+
+    test('fijarRapidas respeta el orden; vacío vuelve a las de fábrica',
+        () async {
+      final repo = AfinacionRepository();
+      await repo.load();
+      final dropD = afinacionesGuitarra[1];
+      final estandar = afinacionesGuitarra[0];
+      await repo.fijarRapidas([dropD, estandar]);
+      expect(repo.rapidas.map((a) => a.nombre).toList(), ['Drop D', 'Estándar']);
+      await repo.fijarRapidas([]);
+      expect(repo.rapidas.length, 5);
+    });
+
+    test('Lo guardado sobrevive a recargar (otro repositorio)', () async {
+      final uno = AfinacionRepository();
+      await uno.load();
+      await uno.guardarMia(mia('m1', 'Persistente'));
+
+      final dos = AfinacionRepository();
+      await dos.load();
+      expect(dos.mias.single.nombre, 'Persistente');
+      expect(dos.rapidas.any((a) => a.id == 'm1'), isTrue);
+    });
+
+    test('Una clave huérfana (mía borrada a mano) no rompe el acceso rápido',
+        () async {
+      SharedPreferences.setMockInitialValues({
+        'acordia_afinaciones_rapidas_v1': '["preset:Estándar","custom:fantasma"]',
+      });
+      final repo = AfinacionRepository();
+      await repo.load();
+      expect(repo.rapidas.map((a) => a.nombre).toList(), ['Estándar']);
+    });
   });
 }

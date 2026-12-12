@@ -51,9 +51,9 @@ class _ChordsSetupScreenState extends State<ChordsSetupScreen> {
   /// Hacia dónde va la transición (adelante o atrás).
   bool _forward = true;
 
-  // Caché de los recuentos por categoría: solo cambian al cambiar de
-  // instrumento o al activar la cejilla.
-  Map<ChordCategory, int>? _countCache;
+  // Caché de los recuentos acumulados por peldaño del dial: solo cambian al
+  // cambiar de instrumento o al activar la cejilla.
+  List<int>? _countCache;
   String? _countKey;
 
   @override
@@ -79,29 +79,29 @@ class _ChordsSetupScreenState extends State<ChordsSetupScreen> {
 
   bool get _isGuitar => _settings.instrument.isGuitar;
 
-  int _countFor(Set<ChordCategory> categories, {bool? guitar}) {
+  int _countFor(int nivelMax, {bool? guitar}) {
     final service = _service;
     if (service == null) return 0;
     final isGuitar = guitar ?? _isGuitar;
     return service
         .practiceChords(
-          categories: categories,
+          nivelMax: nivelMax,
           guitar: isGuitar,
           onlyBarre: _settings.onlyBarre && isGuitar,
         )
         .length;
   }
 
-  int get _matchCount => _countFor(_settings.categories);
+  int get _matchCount => _countFor(_settings.nivelMax);
 
-  Map<ChordCategory, int> get _categoryCounts {
+  /// Acordes acumulados en cada peldaño del dial (índice 0 = nivel 1).
+  List<int> get _nivelCounts {
     final key = '${_settings.instrument}-${_settings.onlyBarre}';
     final cached = _countCache;
     if (cached != null && _countKey == key) return cached;
-    final counts = {
-      for (final category in ChordCategory.values)
-        category: _countFor({category}),
-    };
+    final counts = [
+      for (var n = 1; n <= ChordService.nivelesDificultad; n++) _countFor(n),
+    ];
     _countKey = key;
     _countCache = counts;
     return counts;
@@ -123,14 +123,10 @@ class _ChordsSetupScreenState extends State<ChordsSetupScreen> {
     _next();
   }
 
-  void _toggleCategory(ChordCategory category) {
-    final next = Set<ChordCategory>.from(_settings.categories);
-    if (next.contains(category)) {
-      next.remove(category);
-    } else {
-      next.add(category);
-    }
-    setState(() => _settings = _settings.copyWith(categories: next));
+  void _setNivel(int nivelMax) {
+    final n = nivelMax.clamp(1, ChordService.nivelesDificultad);
+    if (n == _settings.nivelMax) return;
+    setState(() => _settings = _settings.copyWith(nivelMax: n));
   }
 
   void _start() {
@@ -250,7 +246,7 @@ class _ChordsSetupScreenState extends State<ChordsSetupScreen> {
           detail: detail,
           skin: AppTheme.skinOf(inst),
           selected: _settings.instrument == inst,
-          available: _countFor(_settings.categories, guitar: inst.isGuitar),
+          available: _countFor(_settings.nivelMax, guitar: inst.isGuitar),
           compact: compact,
           onTap: () => _pick(() {
             _settings = _settings.copyWith(instrument: inst);
@@ -325,8 +321,14 @@ class _ChordsSetupScreenState extends State<ChordsSetupScreen> {
   // ---------------------------------------------------------------------------
 
   Widget _modeStep(BuildContext context) {
+    // Los dos retos mandan en la pantalla; descubrimiento es la opción de ir a
+    // tu aire, con menos peso, debajo. No es un reto: es pasear por los acordes.
+    const retos = [PracticeMode.contrarreloj, PracticeMode.hastaAcertar];
+
     return LayoutBuilder(
       builder: (context, constraints) {
+        final theme = Theme.of(context);
+        final scheme = theme.colorScheme;
         final wide = constraints.maxWidth >= 840;
 
         // Tocar un modo ya no lo elige a ciegas: despliega su ficha con la
@@ -339,37 +341,77 @@ class _ChordsSetupScreenState extends State<ChordsSetupScreen> {
               onTap: () => _openModeSheet(mode),
             );
 
-        // En escritorio caben todas en fila; el paso hace scroll como el resto.
+        final descubrir = _ModeMini(
+          mode: PracticeMode.descubrimiento,
+          selected: _settings.mode == PracticeMode.descubrimiento,
+          onTap: () => _openModeSheet(PracticeMode.descubrimiento),
+        );
+
+        Widget rotulo(String texto) => Padding(
+              padding: const EdgeInsets.only(left: 4, bottom: 8),
+              child: Text(
+                texto,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.3,
+                ),
+              ),
+            );
+
+        // En escritorio: los dos retos en fila, descubrimiento debajo. El paso
+        // hace scroll como el resto.
         if (wide) {
           return _StepLayout(
             title: 'Elige tu modo',
             subtitle:
-                'Cada uno practica una cosa distinta. Puedes cambiarlo cuando quieras.',
+                'Los retos ponen a prueba lo que sabes. O ve a tu aire, sin presión.',
             maxWidth: 1180,
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final mode in PracticeMode.values) ...[
-                    Expanded(child: card(mode, compact: false)),
-                    if (mode != PracticeMode.values.last)
-                      const SizedBox(width: 18),
-                  ],
-                ],
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < retos.length; i++) ...[
+                        Expanded(child: card(retos[i], compact: false)),
+                        if (i < retos.length - 1) const SizedBox(width: 18),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+                rotulo('O VE A TU AIRE'),
+                descubrir,
+              ],
             ),
           );
         }
 
-        // En móvil: dos columnas y, cuando no quepan, se pasa de página en vez
-        // de hacer scroll. Más cómodo cuando los modos se multipliquen.
+        // En móvil: los dos retos arriba, grandes y en fila; descubrimiento como
+        // opción ligera al pie. Altura fija para los retos y, si la pantalla es
+        // muy baja, el paso hace scroll (en vez de desbordar).
         return _StepLayout(
           title: 'Elige tu modo',
-          subtitle: 'Desliza para ver más. Puedes cambiarlo cuando quieras.',
-          scrollable: false,
-          child: _PagedCardGrid(
-            cards: [
-              for (final mode in PracticeMode.values) card(mode, compact: true),
+          subtitle: 'Los retos te ponen a prueba. ¿O prefieres ir a tu aire?',
+          maxWidth: 900,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: 164,
+                child: Row(
+                  children: [
+                    Expanded(child: card(retos[0], compact: true)),
+                    const SizedBox(width: 14),
+                    Expanded(child: card(retos[1], compact: true)),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              rotulo('O VE A TU AIRE'),
+              descubrir,
             ],
           ),
         );
@@ -380,11 +422,11 @@ class _ChordsSetupScreenState extends State<ChordsSetupScreen> {
   String _modeDetail(PracticeMode mode) {
     switch (mode) {
       case PracticeMode.descubrimiento:
-        return 'Sin reloj · avanzas tú';
+        return 'Sin reloj · a tu ritmo';
       case PracticeMode.contrarreloj:
         return '${_settings.secondsPerChord} s por acorde';
       case PracticeMode.hastaAcertar:
-        return 'No pasa hasta que lo des por tocado';
+        return 'Hasta que suene limpio';
     }
   }
 
@@ -429,41 +471,19 @@ class _ChordsSetupScreenState extends State<ChordsSetupScreen> {
   // ---------------------------------------------------------------------------
 
   Widget _chordsStep(BuildContext context) {
-    final counts = _categoryCounts;
+    final counts = _nivelCounts;
     return _StepLayout(
-      title: '¿Con qué acordes?',
-      subtitle: 'Marca las familias que quieras practicar.',
-      maxWidth: 980,
+      title: '¿Por dónde vas?',
+      subtitle: 'Sube o baja el nivel. Suma acordes de poco en poco, a tu ritmo.',
+      maxWidth: 680,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final columns = constraints.maxWidth >= 860
-                  ? 3
-                  : constraints.maxWidth >= 520
-                      ? 2
-                      : 1;
-              const gap = 14.0;
-              final width =
-                  (constraints.maxWidth - gap * (columns - 1)) / columns;
-              return Wrap(
-                spacing: gap,
-                runSpacing: gap,
-                children: [
-                  for (final category in ChordCategory.values)
-                    SizedBox(
-                      width: width,
-                      child: _CategoryCard(
-                        category: category,
-                        count: counts[category] ?? 0,
-                        selected: _settings.categories.contains(category),
-                        onTap: () => _toggleCategory(category),
-                      ),
-                    ),
-                ],
-              );
-            },
+          _DialDificultad(
+            nivel: _settings.nivelMax,
+            maxNivel: ChordService.nivelesDificultad,
+            counts: counts,
+            onChanged: _setNivel,
           ),
           if (_isGuitar) ...[
             const SizedBox(height: 18),

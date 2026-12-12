@@ -81,7 +81,7 @@ void main() {
       await tester.tap(find.text('Elegir este modo'));
       await dejarPasar(tester);
 
-      expect(find.text('¿Con qué acordes?'), findsOneWidget);
+      expect(find.text('¿Por dónde vas?'), findsOneWidget);
       await tester.ensureVisible(find.text('Empezar'));
       await tester.pump();
     });

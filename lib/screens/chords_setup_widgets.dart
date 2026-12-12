@@ -467,7 +467,7 @@ class _Footer extends StatelessWidget {
                 if (last) ...[
                   Text(
                     count == 0
-                        ? 'Elige al menos una categoría con acordes.'
+                        ? 'Elige al menos un nivel con acordes.'
                         : '$count acordes en tu selección',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: scheme.onSurfaceVariant,
@@ -821,6 +821,71 @@ class _ModeCard extends StatelessWidget {
   }
 }
 
+/// Versión ligera de un modo, para el que pesa menos (descubrimiento): una fila
+/// con su icono, su nombre y de qué va. Sin la ilustración grande de los retos,
+/// a propósito. Al tocarla despliega la misma ficha para decidir.
+class _ModeMini extends StatelessWidget {
+  const _ModeMini({
+    required this.mode,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final PracticeMode mode;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return SelectableCard(
+      selected: selected,
+      onTap: onTap,
+      depth: 4,
+      borderRadius: 16,
+      edgeDarken: 0.36,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: scheme.primary.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Icon(_modeDetailIcons[mode], color: scheme.primary, size: 24),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(mode.label, style: theme.textTheme.titleSmall),
+                const SizedBox(height: 3),
+                Text(
+                  mode.description,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    height: 1.3,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          SelectionCheck(selected: selected, size: 24),
+        ],
+      ),
+    );
+  }
+}
+
 /// La ficha que se despliega al tocar un modo: su ilustración, la descripción
 /// completa y el botón para quedarse con él. Así no se elige a ciegas de un
 /// toque: ves qué hace cada modo y entonces decides.
@@ -1036,57 +1101,148 @@ class _ModeArtPainter extends CustomPainter {
       old.mode != mode || old.colors != colors;
 }
 
-/// Tarjeta de familia de acordes, con cuántos acordes aporta.
-class _CategoryCard extends StatelessWidget {
-  const _CategoryCard({
-    required this.category,
-    required this.count,
-    required this.selected,
-    required this.onTap,
+/// El dial de dificultad: una sola palanca que sube o baja el nivel y suma
+/// acordes de poco en poco. Es cumulativo —el nivel elegido incluye todo lo
+/// anterior—, así que la rampa es suave en vez de doblarse de golpe.
+class _DialDificultad extends StatelessWidget {
+  const _DialDificultad({
+    required this.nivel,
+    required this.maxNivel,
+    required this.counts,
+    required this.onChanged,
   });
 
-  final ChordCategory category;
-  final int count;
-  final bool selected;
-  final VoidCallback onTap;
+  /// Nivel actual, 1..[maxNivel].
+  final int nivel;
+  final int maxNivel;
+
+  /// Acordes acumulados en cada peldaño (índice 0 = nivel 1).
+  final List<int> counts;
+  final ValueChanged<int> onChanged;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final empty = count == 0;
+    final info = nivel >= 1 && nivel <= nivelesDial.length
+        ? nivelesDial[nivel - 1]
+        : nivelesDial.first;
+    final count = (nivel - 1) < counts.length ? counts[nivel - 1] : 0;
 
-    return SelectableCard(
-      selected: selected,
-      onTap: empty ? null : onTap,
-      depth: 5,
-      borderRadius: 18,
-      edgeDarken: 0.36,
-      padding: const EdgeInsets.fromLTRB(16, 15, 14, 15),
-      child: Opacity(
-        opacity: empty ? 0.45 : 1,
-        child: Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Peldaños: barras que se llenan hasta el nivel elegido. Tócalas para
+        // saltar directo a ese peldaño.
+        Row(
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(category.label, style: theme.textTheme.titleSmall),
-                  const SizedBox(height: 3),
-                  Text(
-                    empty ? 'Sin acordes aquí' : '$count acordes',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: selected
+            for (var i = 1; i <= maxNivel; i++) ...[
+              if (i > 1) const SizedBox(width: 6),
+              Expanded(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => onChanged(i),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    height: 12,
+                    decoration: BoxDecoration(
+                      color: i <= nivel
                           ? scheme.primary
-                          : scheme.onSurfaceVariant,
+                          : scheme.primary.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(6),
                     ),
                   ),
-                ],
+                ),
               ),
-            ),
-            const SizedBox(width: 10),
-            SelectionCheck(selected: selected, size: 24),
+            ],
           ],
+        ),
+        const SizedBox(height: 18),
+        // Tarjeta del nivel actual, con los botones − / + a los lados.
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: scheme.primary.withValues(alpha: 0.25)),
+          ),
+          child: Row(
+            children: [
+              _DialBtn(
+                icon: Icons.remove_rounded,
+                onTap: nivel > 1 ? () => onChanged(nivel - 1) : null,
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      count == 0
+                          ? 'Nivel $nivel/$maxNivel'
+                          : 'Nivel $nivel/$maxNivel · $count acordes',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: scheme.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(info.nombre, style: theme.textTheme.titleMedium),
+                    const SizedBox(height: 4),
+                    Text(
+                      info.descripcion,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        height: 1.3,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 14),
+              _DialBtn(
+                icon: Icons.add_rounded,
+                onTap: nivel < maxNivel ? () => onChanged(nivel + 1) : null,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Botón redondo − / + del dial. Deshabilitado (apagado) en los topes.
+class _DialBtn extends StatelessWidget {
+  const _DialBtn({required this.icon, required this.onTap});
+
+  final IconData icon;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final on = onTap != null;
+    return Material(
+      color: on
+          ? scheme.primary.withValues(alpha: 0.14)
+          : scheme.onSurface.withValues(alpha: 0.05),
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: SizedBox(
+          width: 46,
+          height: 46,
+          child: Icon(
+            icon,
+            size: 26,
+            color: on
+                ? scheme.primary
+                : scheme.onSurface.withValues(alpha: 0.3),
+          ),
         ),
       ),
     );

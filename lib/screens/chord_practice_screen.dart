@@ -83,7 +83,7 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
   void initState() {
     super.initState();
     _pool = widget.service.practiceChords(
-      categories: _s.categories,
+      nivelMax: _s.nivelMax,
       guitar: _s.instrument.isGuitar,
       onlyBarre: _s.onlyBarre && _s.instrument.isGuitar,
     )..shuffle(_rng);
@@ -243,9 +243,7 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
     if (_recent.where((c) => c == chord).length > 1) {
       situations.add(QuipSituation.repetido);
     }
-    final category = ChordCategoryInfo.categoryOf(chord.quality.id);
-    if (category == ChordCategory.extendidos ||
-        category == ChordCategory.disminuidosYAumentados) {
+    if (complejidadDe(chord.quality.id) == ComplejidadCalidad.avanzada) {
       situations.add(QuipSituation.raro);
     }
     if (_s.instrument.isGuitar) {
