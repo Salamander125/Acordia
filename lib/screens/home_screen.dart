@@ -5,6 +5,7 @@ import '../theme/app_theme.dart';
 import '../widgets/app_background.dart';
 import '../widgets/brand_mark.dart';
 import '../widgets/fade_in.dart';
+import 'chord_trainer_screen.dart';
 import 'tuner_screen.dart';
 
 /// Pantalla de inicio: la cara de la app. La marca se dibuja a sí misma, un
@@ -98,6 +99,22 @@ class HomeScreen extends StatelessWidget {
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => const TunerScreen(),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  FadeIn(
+                    delay: const Duration(milliseconds: 415),
+                    child: _ActionCard(
+                      icon: Icons.hearing_rounded,
+                      title: 'Acordes al oído',
+                      subtitle:
+                          'Toca un acorde y lo valida con el micro. En pruebas.',
+                      gradient: AppTheme.toolSkin.gradient,
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const ChordTrainerScreen(),
                         ),
                       ),
                     ),

@@ -41,8 +41,7 @@ dependencies:
   path_provider: ^2.1.6
   uuid: ^4.6.0
   record: ^7.2.0
-  pitch_detector_dart: ^0.0.7
-
+  fftea: ^1.5.0+1
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -71,6 +70,7 @@ flutter:
   assets:
     - assets/chords/guitar.json
     - assets/chords/piano.json
+    - assets/sounds/afinada.wav
 
   # Tipografia de marca, de Google Fonts (licencia OFL, incluida junto a los
   # archivos). Space Grotesk da caracter a titulos y nombres de acordes;

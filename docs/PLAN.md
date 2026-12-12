@@ -258,9 +258,30 @@ listo. Va después del Árbol 3 para hacerlo ya con forma de móvil.
 
 ---
 
-### Árbol 7 — Audio I: captura y afinador
+### Árbol 7 — Audio I: captura y afinador · **hecho (fuera de orden)**
 
-**El árbol de riesgo.** Si algo puede torcer el proyecto, es este.
+Se adelantó a propósito: no tenía sentido construir el resto sobre una función
+base que podía no funcionar. **Funciona.** Lo que quedó montado:
+
+- Captura en crudo (`record`, `AndroidAudioSource.unprocessed`) a 16 kHz.
+- Filtro de banda de guitarra (paso alto 70 Hz + paso bajo 1 kHz) contra el
+  retumbe y el siseo.
+- Detección de tono por **método de McLeod (MPM)**, implementación propia
+  (`lib/audio/deteccion_tono.dart`), tras comprobar que YIN daba **errores de
+  octava** en las cuerdas graves (el 2º armónico tira del periodo al doble). La
+  clave: coger el primer pico que llega al 80 % del máximo, no el más alto.
+- Estabilidad por mediana de lecturas y confirmación con tiempo mínimo a tono.
+- **Afinador dirigido** (mejor que el cromático que se planeó): afinaciones
+  (estándar, Drop D, Open G/D, DADGAD), transposición, afinación propia,
+  autodetección de cuerda o modo manual, cuerdas afinadas marcadas, y feedback
+  con vibración y un "ding" propio.
+
+Queda pendiente del plan original, para cuando haga falta: mover el DSP a un
+**isolate** (de momento va en el hilo principal y aguanta), la **calibración de
+latencia** (solo para lo rítmico, Árbol 9) y la **pantalla de privacidad** antes
+de pedir el micro (antes de publicar).
+
+**El árbol de riesgo, retirado.** Lo que sigue era el plan original:
 
 **Las tres trampas del móvil, por orden de peligro:**
 
@@ -321,16 +342,64 @@ Depende por completo de que la calibración del Árbol 7 sea fiable, y es el
 
 ---
 
-### Árbol 10 — Audio III: acordes
+### Árbol 10 — Audio III: acordes · **el que da nombre a la app**
 
-Cromagrama y comparación con el acorde **que ya sabemos que hemos pedido**:
-es verificación, no transcripción, y eso lo baja de difícil a asumible.
+La idea que lo hace asumible: **verificamos, no reconocemos.** El entrenador ya
+sabe qué acorde ha pedido, así que no hace falta adivinar un acorde cualquiera
+(eso es MIR de verdad, muy difícil) sino comprobar que suena EL que toca. Y las
+notas exactas que debería sonar las tenemos ya en la base de acordes (la
+digitación → qué notas). Es el mismo salto que dimos en el afinador al pasar de
+"¿qué nota es?" a "¿estás dando la de esta cuerda?".
 
-- Umbrales y tolerancia: C, Cmaj7 y Am7 comparten notas, hay que decidir
-  cuánta manga ancha se da.
-- Precisión, Muerte súbita, Progresión de acordes.
-- Los modos que ya existen pasan de confirmar a mano a confirmar por sonido
-  **sin reescribirlos**, gracias al Árbol 5.
+**Por qué no sirve el detector del afinador.** El afinador es monofónico: una
+nota, un tono. Un acorde es **polifónico**, varias a la vez, y MPM/YIN dan un
+solo valor. Separar varias notas a la vez (multi-pitch) es poco fiable. Se
+esquiva con el **cromagrama**.
+
+**El método (cromagrama + comparación con el objetivo):**
+1. De una ventana corta de audio, una FFT da el espectro; se pliega a **12
+   casillas**, una por nota (do, do♯, …), sumando todas las octavas: el
+   cromagrama, la "huella" de qué notas suenan sin importar la octava.
+2. Del acorde pedido sacamos su huella esperada (sus notas, quizá con más peso
+   a la fundamental/bajo).
+3. Se comparan (similitud): notas del acorde fuertes y las de fuera flojas →
+   correcto. Se confirma manteniéndolo un momento, con el mismo feedback del
+   afinador (visto, vibración, "ding").
+
+**Lo que reutilizamos del afinador (Árbol 7):** la captura en crudo, la idea de
+"objetivo que ya conocemos", la confirmación con tiempo mínimo y el feedback
+sonoro/háptico. Y hace falta por fin lo aplazado: **el DSP en un isolate**, que
+una FFT por ventana sí pesa.
+
+**Los retos honestos:**
+- **Armónicos.** Los de una nota caen en otras clases (la 3ª suena una quinta
+  por encima) y ensucian el cromagrama. Puede pedir "blanqueado" armónico o
+  tolerarse con el umbral.
+- **Acordes que comparten notas**: C, Cmaj7 y Am7 se parecen; hay que decidir la
+  manga ancha y pesar la fundamental para distinguirlos.
+- **Ataque, timbre** (acústica vs eléctrica), afinación, cejilla y voicings
+  distintos del mismo acorde.
+- **CPU/batería**: FFT en bucle → isolate y bajar el ritmo de análisis.
+
+**Fases, árbol a árbol:**
+1. **Cromagrama**: FFT (¿propia, o el paquete `fftea`, MIT?) → 12 casillas.
+   Tests con señales sintéticas (una nota, un acorde) contra su huella esperada.
+2. **Puntuación** contra el acorde objetivo (de la digitación) + umbral. Tests.
+3. **Spike jugable**, como el afinador: una pantalla "toca este acorde" que
+   escucha y confirma. Ahí se calibra con guitarra real.
+4. **Robustez**: ataque, armónicos, isolate, acordes que se parecen.
+5. Enganchar a los modos (Precisión, Muerte súbita, Progresión): pasan de
+   confirmar a mano a confirmar por sonido **sin reescribirlos**, gracias al
+   Árbol 5.
+
+**Decisiones para cuando empecemos:**
+- FFT propia vs paquete `fftea` (MIT); y si los graves fallan, pasar a **CQT**
+  (transformada de Q constante), mejor en notas bajas pero más trabajo —el mismo
+  motivo por el que el afinador se fue al dominio del tiempo.
+- v1 = solo verificación del acorde pedido (recomendado). Reconocimiento abierto
+  de acordes, mucho más adelante.
+- Qué acordes primero: los **abiertos básicos** (mayores/menores), donde la
+  detección es más fiable, antes que cejillas y tensiones.
 
 ---
 

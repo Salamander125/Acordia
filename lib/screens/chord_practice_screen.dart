@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../audio/detector_acordes.dart';
 import '../models/chord.dart';
 import '../models/practice.dart';
 import '../models/quips.dart';
@@ -56,6 +57,11 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
   Timer? _timer;
   int _remaining = 0;
 
+  /// Detección por micro: confirma el acorde por oído en los modos de juego.
+  /// Queda a `null` si no hay permiso de micrófono; entonces vale el botón.
+  DetectorAcordes? _detector;
+  bool _escuchando = false;
+
   /// Contadores que disparan los efectos: al cambiar, la capa correspondiente
   /// reinicia su animación.
   int _fxId = 0;
@@ -92,12 +98,38 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
     _clock.start();
     _quip = _quips.pick(QuipSituation.arranque);
     _quipId++;
+
+    if (_isPlayMode) _iniciarAudio();
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _detector?.dispose();
     super.dispose();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Detección de acordes por micro (modos de juego)
+  // ---------------------------------------------------------------------------
+
+  /// Arranca la escucha si hay permiso de micrófono. Si no lo hay, no pasa
+  /// nada: se sigue confirmando a mano con el botón.
+  Future<void> _iniciarAudio() async {
+    final det = DetectorAcordes()..onAcierto = _onAciertoAudio;
+    final ok = await det.tienePermiso();
+    if (!ok || !mounted) {
+      det.dispose();
+      return;
+    }
+    _detector = det;
+    await det.iniciar(_current?.notePitchClasses ?? const [], onError: (_) {});
+    if (mounted) setState(() => _escuchando = true);
+  }
+
+  /// La detección da el acorde por tocado: mismo camino que pulsar "Lo tengo".
+  void _onAciertoAudio() {
+    if (mounted && _isPlayMode) _confirm();
   }
 
   // ---------------------------------------------------------------------------
@@ -263,6 +295,7 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
       ..reset()
       ..start();
     if (arrivalQuip) _maybeArrivalQuip(_current!);
+    _detector?.objetivoNuevo(_current!.notePitchClasses);
   }
 
   /// El usuario da el acorde por tocado.
@@ -543,6 +576,30 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
     );
   }
 
+  /// Pista bajo el acorde: si el micro escucha, lo dice; si no, recuerda que
+  /// el botón confirma a mano.
+  Widget _audioHint(BuildContext context) {
+    final theme = Theme.of(context);
+    if (!_escuchando) {
+      return Text(
+        'Pulsa «Lo tengo» cuando lo tengas.',
+        textAlign: TextAlign.center,
+        style: theme.textTheme.bodySmall,
+      );
+    }
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        const Icon(Icons.hearing_rounded, size: 16, color: AppTheme.teal),
+        const SizedBox(width: 6),
+        Text(
+          'Escuchando… toca el acorde',
+          style: theme.textTheme.bodySmall?.copyWith(color: AppTheme.teal),
+        ),
+      ],
+    );
+  }
+
   Widget _buildTimed(BuildContext context) {
     final chord = _current!;
     return Column(
@@ -552,11 +609,17 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
         Expanded(child: _chordCard(context, chord)),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-          child: _actionButton(
-            context,
-            label: 'Lo tengo',
-            icon: Icons.check_rounded,
-            onTap: _confirm,
+          child: Column(
+            children: [
+              _audioHint(context),
+              const SizedBox(height: 8),
+              _actionButton(
+                context,
+                label: 'Lo tengo',
+                icon: Icons.check_rounded,
+                onTap: _confirm,
+              ),
+            ],
           ),
         ),
       ],
@@ -564,7 +627,6 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
   }
 
   Widget _buildUntilRight(BuildContext context) {
-    final theme = Theme.of(context);
     final chord = _current!;
     return Column(
       children: [
@@ -582,11 +644,7 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
                 onTap: _confirm,
               ),
               const SizedBox(height: 8),
-              Text(
-                'Pronto: la detección de audio confirmará el acorde por ti.',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodySmall,
-              ),
+              _audioHint(context),
             ],
           ),
         ),

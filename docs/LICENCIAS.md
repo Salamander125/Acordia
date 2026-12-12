@@ -57,14 +57,34 @@ Para la función base (afinador y, más adelante, detección de notas y acordes)
 | Paquete | Versión | Licencia | Para qué |
 |---|---|---|---|
 | `record` | 7.2.0 | BSD-3-Clause | Captura del micro en crudo (PCM16 en streaming). Permite pedir `AndroidAudioSource.unprocessed`, que es justo lo que hace falta para que Android no "limpie" el sonido. |
-| `pitch_detector_dart` | 0.0.7 | BSD-3-Clause | Detección de tono (algoritmo YIN) en Dart puro, sin código nativo. |
 
-Leídos sus ficheros de licencia directamente de la caché de pub: los dos son
-BSD-3-Clause, sin copyleft. Se pueden usar, publicar y vender; solo obligan a
-conservar el aviso de copyright, que la pantalla de licencias ya recoge.
+Leído su fichero de licencia directamente de la caché de pub: BSD-3-Clause, sin
+copyleft. Se puede usar, publicar y vender; solo obliga a conservar el aviso de
+copyright, que la pantalla de licencias ya recoge.
 
 Con esto queda resuelto el ⚠️ que había pendiente sobre "el paquete de captura
 de audio que se elija".
+
+**Detección de tono: implementación propia, sin dependencias.** Al principio se
+probó `pitch_detector_dart` (YIN), pero daba errores de octava en las cuerdas
+graves. Se sustituyó por una implementación propia del método de McLeod (MPM)
+en `lib/audio/deteccion_tono.dart`: código nuestro, sin paquetes de terceros ni
+licencias que arrastrar.
+
+**Sonido de "afinada": propio.** El "ding" de confirmación lo generamos nosotros
+(`assets/sounds/afinada.wav`, un seno con envolvente). No se adoptó ninguna
+muestra de terceros, así que no hay licencia de audio que arrastrar.
+
+### Audio: validación de acordes (Árbol 10) — ✅ `fftea` Apache-2.0
+
+| Paquete | Versión | Licencia | Para qué |
+|---|---|---|---|
+| `fftea` | 1.5.0+1 | Apache-2.0 | La FFT del cromagrama. Dart puro, bien probada; no reinventamos la transformada. |
+
+Leído su `LICENSE` de la caché de pub: Apache-2.0, permisiva (como `just_audio`).
+Se puede usar, publicar y vender conservando el aviso. El resto de la validación
+—cromagrama (`lib/audio/cromagrama.dart`) y validador
+(`lib/audio/validador_acorde.dart`)— es código nuestro, sin más dependencias.
 
 **Obligación:** incluir una pantalla de licencias. Flutter la trae hecha con
 `showLicensePage()` y recoge automáticamente las de todos los paquetes. Es
