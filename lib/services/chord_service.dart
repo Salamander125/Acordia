@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 
+import '../audio/validador_acorde.dart';
 import '../models/chord.dart';
 import '../models/chord_voicing.dart';
 import 'chord_library.dart';
+import 'repertorio_juego.dart';
 
 /// Un acorde ya resuelto: sus notas (de la teoría) junto con las formas de
 /// tocarlo (de chords-db) para guitarra y piano. Es lo que consumirán los
@@ -29,6 +31,44 @@ class ResolvedChord {
 
   bool get hasGuitarVoicings => guitarVoicings.isNotEmpty;
   bool get hasPianoVoicings => pianoVoicings.isNotEmpty;
+}
+
+/// Una carta del **modo juego**: lo que la pantalla de práctica necesita para
+/// mostrar un acorde y validarlo por oído, venga del repertorio curado
+/// (guitarra) o del catálogo (piano). Desacopla la práctica de [Chord].
+class CartaJuego {
+  const CartaJuego({
+    required this.nombre,
+    required this.resolved,
+    required this.notasObjetivo,
+    required this.plantilla,
+    required this.complejidad,
+    this.etiqueta,
+    this.tieneCejilla = false,
+    this.esAbierto = false,
+  });
+
+  /// Nombre mostrado (Em, C7, F#m, A5…).
+  final String nombre;
+
+  /// Matiz para desambiguar en la UI ("cejilla", "traste 5"), o `null`.
+  final String? etiqueta;
+
+  /// El acorde resuelto con **su** forma (la curada en guitarra), para dibujar.
+  final ResolvedChord resolved;
+
+  /// Clases de altura que debe oír el detector: las que **suenan de verdad** en
+  /// la forma (no la teoría completa), así una quinta son 2 notas y un Do7 sin
+  /// quinta no exige el Sol que nadie pisa.
+  final List<int> notasObjetivo;
+
+  /// Plantilla de croma esperada (12 valores, con armónicos modelados) contra la
+  /// que el detector mide el parecido de lo que suena.
+  final List<double> plantilla;
+
+  final ComplejidadCalidad complejidad;
+  final bool tieneCejilla;
+  final bool esAbierto;
 }
 
 /// Punto de entrada único del Árbol 0: a partir de una tónica y una calidad,
@@ -200,5 +240,77 @@ class ChordService {
       }
     }
     return result;
+  }
+
+  // ===========================================================================
+  // Modo juego: cartas desde el repertorio curado (guitarra) o el catálogo
+  // ===========================================================================
+
+  /// Cartas del modo juego hasta [nivelMax] (dial cumulativo). En **guitarra**
+  /// salen del repertorio curado a mano (formas reales, sin basura); en piano,
+  /// del catálogo por dificultad mientras no se cure también.
+  List<CartaJuego> cartasJuego({
+    required int nivelMax,
+    required bool guitar,
+    bool onlyBarre = false,
+  }) {
+    if (guitar) {
+      final cartas = <CartaJuego>[];
+      for (final a in acordesHasta(nivelMax)) {
+        if (onlyBarre && a.forma.cejilla == null) continue;
+        cartas.add(_cartaDeAcordeJuego(a));
+      }
+      return cartas;
+    }
+    return [
+      for (final c in practiceChords(nivelMax: nivelMax, guitar: false))
+        _cartaDeChord(c),
+    ];
+  }
+
+  /// Cuántas cartas hay en el modo juego con esos ajustes.
+  int conteoJuego({
+    required int nivelMax,
+    required bool guitar,
+    bool onlyBarre = false,
+  }) =>
+      cartasJuego(nivelMax: nivelMax, guitar: guitar, onlyBarre: onlyBarre)
+          .length;
+
+  CartaJuego _cartaDeAcordeJuego(AcordeJuego a) {
+    final chord = Chord(a.raiz, ChordQualities.byId(a.calidad)!);
+    final voicing = a.forma.aVoicing();
+    return CartaJuego(
+      nombre: a.nombre,
+      etiqueta: a.forma.etiqueta,
+      resolved: ResolvedChord(
+        chord: chord,
+        guitarVoicings: [voicing],
+        pianoVoicings: const [],
+      ),
+      notasObjetivo: a.forma.notasSonadas().toList(),
+      // La plantilla sale de las notas MIDI EXACTAS de la forma: sabemos qué
+      // cuerdas suenan y con qué doblados, así que el modelo es muy fiel.
+      plantilla: plantillaArmonica(voicing.midi),
+      complejidad: complejidadDe(a.calidad),
+      tieneCejilla: a.forma.cejilla != null,
+      esAbierto: a.forma.cejilla == null && a.forma.trastes.contains(0),
+    );
+  }
+
+  CartaJuego _cartaDeChord(Chord chord) {
+    final resolved = resolve(chord);
+    final midiPiano = resolved.pianoVoicings.isNotEmpty
+        ? resolved.pianoVoicings.first.midi
+        : const <int>[];
+    return CartaJuego(
+      nombre: chord.name,
+      resolved: resolved,
+      notasObjetivo: chord.notePitchClasses,
+      plantilla: midiPiano.isNotEmpty
+          ? plantillaArmonica(midiPiano)
+          : plantillaDeClases(chord.notePitchClasses),
+      complejidad: complejidadDe(chord.quality.id),
+    );
   }
 }

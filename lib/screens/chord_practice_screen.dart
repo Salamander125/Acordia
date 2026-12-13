@@ -45,9 +45,9 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
   /// Mide lo que se tarda en cada acorde, para saber si vas rápido o lento.
   final Stopwatch _clock = Stopwatch();
 
-  late final List<Chord> _pool;
+  late final List<CartaJuego> _pool;
   int _index = 0;
-  Chord? _current;
+  CartaJuego? _current;
   int _position = 0;
 
   int _done = 0;
@@ -62,6 +62,13 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
   DetectorAcordes? _detector;
   bool _escuchando = false;
 
+  /// Último parecido (0..1) con el acorde objetivo, para el medidor en vivo.
+  double _parecido = 0;
+
+  /// Si el acorde pedido es ahora mismo el que mejor encaja, o si suena más a
+  /// otro del repertorio (entonces el medidor no se pone verde).
+  bool _ganando = false;
+
   /// Contadores que disparan los efectos: al cambiar, la capa correspondiente
   /// reinicia su animación.
   int _fxId = 0;
@@ -72,8 +79,8 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
   /// El acorde anterior acabó mal (se agotó el tiempo o costó mucho).
   bool _lastWasBad = false;
 
-  /// Últimos acordes salidos, para detectar repeticiones.
-  final List<Chord> _recent = [];
+  /// Últimos acordes salidos (por nombre), para detectar repeticiones.
+  final List<String> _recent = [];
 
   PracticeSettings get _s => widget.settings;
 
@@ -82,7 +89,7 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
   @override
   void initState() {
     super.initState();
-    _pool = widget.service.practiceChords(
+    _pool = widget.service.cartasJuego(
       nivelMax: _s.nivelMax,
       guitar: _s.instrument.isGuitar,
       onlyBarre: _s.onlyBarre && _s.instrument.isGuitar,
@@ -116,15 +123,46 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
   /// Arranca la escucha si hay permiso de micrófono. Si no lo hay, no pasa
   /// nada: se sigue confirmando a mano con el botón.
   Future<void> _iniciarAudio() async {
-    final det = DetectorAcordes()..onAcierto = _onAciertoAudio;
+    final det = DetectorAcordes()
+      ..onAcierto = _onAciertoAudio
+      ..onLectura = _onLectura;
     final ok = await det.tienePermiso();
     if (!ok || !mounted) {
       det.dispose();
       return;
     }
     _detector = det;
-    await det.iniciar(_current?.notePitchClasses ?? const [], onError: (_) {});
+    await det.iniciar(
+      _current?.plantilla ?? const [],
+      rivales: _rivalesDe(_current),
+      onError: (_) {},
+    );
     if (mounted) setState(() => _escuchando = true);
+  }
+
+  /// Las plantillas de los demás acordes en juego, para que el detector solo dé
+  /// por bueno el pedido si puntúa más que todos ellos. Se excluyen las formas
+  /// con el mismo nombre: son el mismo acorde, no un rival.
+  List<List<double>> _rivalesDe(CartaJuego? carta) {
+    if (carta == null) return const [];
+    return [
+      for (final c in _pool)
+        if (c.nombre != carta.nombre) c.plantilla,
+    ];
+  }
+
+  /// Cada lectura del micro: actualiza el medidor de parecido en vivo (sirve de
+  /// señal de "te oigo, vas cerca" y para calibrar el umbral).
+  void _onLectura(LecturaAcorde lectura) {
+    if (!mounted) return;
+    final p = lectura.resultado.parecido;
+    final gana = p > lectura.resultado.mejorRival;
+    if ((p - _parecido).abs() > 0.01 || gana != _ganando) {
+      setState(() {
+        _parecido = p;
+        _ganando = gana;
+      });
+    }
   }
 
   /// La detección da el acorde por tocado: mismo camino que pulsar "Lo tengo".
@@ -236,31 +274,25 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
 
   /// Comentario sobre el acorde que acaba de aparecer (lleva cejilla, es raro,
   /// ya había salido...). Solo a veces, para que no canse.
-  void _maybeArrivalQuip(Chord chord) {
+  void _maybeArrivalQuip(CartaJuego carta) {
     if (_rng.nextDouble() > 0.45) return;
 
     final situations = <QuipSituation>[];
-    if (_recent.where((c) => c == chord).length > 1) {
+    if (_recent.where((c) => c == carta.nombre).length > 1) {
       situations.add(QuipSituation.repetido);
     }
-    if (complejidadDe(chord.quality.id) == ComplejidadCalidad.avanzada) {
+    if (carta.complejidad == ComplejidadCalidad.avanzada) {
       situations.add(QuipSituation.raro);
     }
     if (_s.instrument.isGuitar) {
-      final voicings = widget.service.resolve(chord).guitarVoicings;
-      if (voicings.isNotEmpty) {
-        final v = voicings.first;
-        if (v.hasBarre) situations.add(QuipSituation.cejilla);
-        if (v.baseFret == 1 && v.frets.contains(0)) {
-          situations.add(QuipSituation.abierto);
-        }
-      }
+      if (carta.tieneCejilla) situations.add(QuipSituation.cejilla);
+      if (carta.esAbierto) situations.add(QuipSituation.abierto);
     }
     if (situations.isEmpty) return;
 
     _quip = _quips.pick(
       situations[_rng.nextInt(situations.length)],
-      chord: chord.name,
+      chord: carta.nombre,
     );
     _quipId++;
   }
@@ -269,14 +301,14 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
   // Avanzar
   // ---------------------------------------------------------------------------
 
-  void _remember(Chord chord) {
-    _recent.add(chord);
+  void _remember(CartaJuego carta) {
+    _recent.add(carta.nombre);
     while (_recent.length > 5) {
       _recent.removeAt(0);
     }
   }
 
-  Chord _pickRandomDifferent() {
+  CartaJuego _pickRandomDifferent() {
     if (_pool.length < 2) return _current ?? _pool.first;
     var next = _current!;
     while (next == _current) {
@@ -293,7 +325,11 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
       ..reset()
       ..start();
     if (arrivalQuip) _maybeArrivalQuip(_current!);
-    _detector?.objetivoNuevo(_current!.notePitchClasses);
+    _parecido = 0;
+    _detector?.objetivoNuevo(
+      _current!.plantilla,
+      rivales: _rivalesDe(_current),
+    );
   }
 
   /// El usuario da el acorde por tocado.
@@ -315,9 +351,9 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
       _clock
         ..reset()
         ..start();
-      final chord = _pool[_index];
-      _remember(chord);
-      _maybeArrivalQuip(chord);
+      final carta = _pool[_index];
+      _remember(carta);
+      _maybeArrivalQuip(carta);
     });
   }
 
@@ -454,9 +490,8 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
     );
   }
 
-  Widget _chordCard(BuildContext context, Chord chord,
+  Widget _chordCard(BuildContext context, CartaJuego carta,
       {bool allowPositionNav = false}) {
-    final resolved = widget.service.resolve(chord);
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
@@ -480,10 +515,12 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
                     ),
                   ),
                   child: KeyedSubtree(
-                    key: ValueKey('${chord.name}-${_s.instrument}'),
+                    key: ValueKey(
+                        '${carta.nombre}-${carta.etiqueta ?? ''}-${_s.instrument}'),
                     child: ChordView(
-                      resolved: resolved,
+                      resolved: carta.resolved,
                       instrument: _s.instrument,
+                      etiqueta: carta.etiqueta,
                       position: _position,
                       onPosition: allowPositionNav
                           ? (i) => setState(() => _position = i)
@@ -533,7 +570,7 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
   }
 
   Widget _buildDiscovery(BuildContext context) {
-    final chord = _pool[_index];
+    final carta = _pool[_index];
     return Column(
       children: [
         Padding(
@@ -550,7 +587,7 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
           ),
         ),
         QuipBubble(id: _quipId, quip: _quip),
-        Expanded(child: _chordCard(context, chord, allowPositionNav: true)),
+        Expanded(child: _chordCard(context, carta, allowPositionNav: true)),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
           child: Row(
@@ -585,26 +622,33 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
         style: theme.textTheme.bodySmall,
       );
     }
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        const Icon(Icons.hearing_rounded, size: 16, color: AppTheme.teal),
-        const SizedBox(width: 6),
-        Text(
-          'Escuchando… toca el acorde',
-          style: theme.textTheme.bodySmall?.copyWith(color: AppTheme.teal),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.hearing_rounded, size: 16, color: AppTheme.teal),
+            const SizedBox(width: 6),
+            Text(
+              'Escuchando… toca el acorde',
+              style: theme.textTheme.bodySmall?.copyWith(color: AppTheme.teal),
+            ),
+          ],
         ),
+        const SizedBox(height: 8),
+        _MedidorParecido(valor: _parecido, ganando: _ganando),
       ],
     );
   }
 
   Widget _buildTimed(BuildContext context) {
-    final chord = _current!;
+    final carta = _current!;
     return Column(
       children: [
         _hud(context, withClock: true),
         QuipBubble(id: _quipId, quip: _quip),
-        Expanded(child: _chordCard(context, chord)),
+        Expanded(child: _chordCard(context, carta)),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
           child: Column(
@@ -625,12 +669,12 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
   }
 
   Widget _buildUntilRight(BuildContext context) {
-    final chord = _current!;
+    final carta = _current!;
     return Column(
       children: [
         _hud(context),
         QuipBubble(id: _quipId, quip: _quip),
-        Expanded(child: _chordCard(context, chord)),
+        Expanded(child: _chordCard(context, carta)),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
           child: Column(
@@ -647,6 +691,84 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Medidor en vivo del parecido con el acorde objetivo: una barra que se llena
+/// y se pone verde al pasar el umbral. Sirve de "te oigo, vas cerca" para quien
+/// toca y para calibrar el umbral con oído real.
+class _MedidorParecido extends StatelessWidget {
+  const _MedidorParecido({
+    required this.valor,
+    this.ganando = false,
+    this.umbral = 0.80,
+    this.umbralInmediato = 0.90,
+  });
+
+  final double valor;
+
+  /// Si el acorde pedido gana a todos los rivales. Si no, la barra no se pone
+  /// verde aunque esté alta: lo que suena se parece más a otro acorde.
+  final bool ganando;
+
+  final double umbral;
+  final double umbralInmediato;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final v = valor.clamp(0.0, 1.0);
+    final cerca = v >= umbral && ganando;
+    final color = cerca
+        ? AppTheme.teal
+        : Color.lerp(scheme.outlineVariant, AppTheme.copper, v)!;
+    return SizedBox(
+      width: 220,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            height: 10,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+                FractionallySizedBox(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: v,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: color,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+                // Marca del umbral: a partir de aquí cuenta como acierto.
+                Align(
+                  alignment: Alignment(2 * umbral - 1, 0),
+                  child: Container(width: 2, height: 10, color: scheme.onSurface),
+                ),
+                // Y la del nivel claro, donde se acepta al instante.
+                Align(
+                  alignment: Alignment(2 * umbralInmediato - 1, 0),
+                  child: Container(
+                    width: 2,
+                    height: 10,
+                    color: scheme.onSurface.withValues(alpha: 0.35),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

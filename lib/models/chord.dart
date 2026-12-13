@@ -76,27 +76,27 @@ class NivelDial {
 const List<NivelDial> nivelesDial = [
   NivelDial(
     'Primeros acordes',
-    'Los abiertos más fáciles: Mi, La, Sol, Re y sus menores, con alguna séptima suelta.',
+    'Los abiertos imprescindibles: Mi, La, Sol, Re, Do y sus menores.',
   ),
   NivelDial(
-    'Soltándome',
-    'Entran el Do, el Re menor y las primeras séptimas y suspendidos al aire.',
+    'Séptimas al aire',
+    'E7, A7, D7, G7, Em7, Am7… el color que suena en medio cancionero.',
   ),
   NivelDial(
-    'Me defiendo',
-    'Formas abiertas más exigentes y los primeros estirones.',
+    'Sus y color',
+    'Suspendidos y añadidos abiertos: Dsus, Asus, Cadd9…',
   ),
   NivelDial(
-    'Cejillas a la vista',
-    'Aparecen las cejillas y los acordes a cuatro dedos.',
+    'Quintas (power)',
+    'Acordes de quinta y sus formas móviles. Puro rock.',
   ),
   NivelDial(
-    'Manos hechas',
-    'Cejillas por el mástil y acordes con color: sextas, novenas, suspendidos…',
+    'Primeras cejillas',
+    'Las cejillas de verdad: Fa, Si menor, Fa# menor…',
   ),
   NivelDial(
-    'Sin piedad',
-    'El catálogo entero: disminuidos, aumentados y extensiones (9, 11, 13).',
+    'Cejillas móviles',
+    'Las cuatro formas que se mueven por todo el mástil.',
   ),
 ];
 

@@ -21,12 +21,27 @@ import 'package:fftea/fftea.dart';
 
 double _log2(double x) => log(x) / ln2;
 
+/// Cómo se pesa la energía de cada bin antes de plegarla a las 12 casillas.
+enum CompresionEspectro {
+  /// Magnitud al cuadrado. La nota más fuerte manda con diferencia.
+  potencia,
+
+  /// Magnitud a secas: el reparto es más plano.
+  magnitud,
+
+  /// `log(1 + γ·magnitud)`: lo estándar en MIR. Aplana el rango dinámico, así
+  /// el cromagrama dice **qué notas hay** en vez de **cuál suena más fuerte**.
+  logaritmica,
+}
+
 class Cromagrama {
   Cromagrama({
     required this.sampleRate,
     this.tamano = 4096,
     this.freqMin = 70,
-    this.freqMax = 2000,
+    this.freqMax = 1600,
+    this.compresion = CompresionEspectro.magnitud,
+    this.gamma = 200,
   }) : _fft = FFT(tamano) {
     // Ventana de Hann, para que la fuga espectral no ensucie las casillas.
     _hann = Float64List(tamano);
@@ -61,6 +76,13 @@ class Cromagrama {
   final double freqMin;
   final double freqMax;
 
+  /// Cómo se pesa cada bin (ver [CompresionEspectro]).
+  final CompresionEspectro compresion;
+
+  /// Factor de la compresión logarítmica. Cuanto más alto, más se realzan los
+  /// parciales flojos frente al más fuerte.
+  final double gamma;
+
   final FFT _fft;
   late final Float64List _hann;
   late final Int8List _claseDeBin;
@@ -79,14 +101,28 @@ class Cromagrama {
     }
 
     final mags = _fft.realFft(x).discardConjugates().magnitudes();
+    // Escala común para que gamma signifique lo mismo con cualquier volumen.
+    var pico = 0.0;
+    if (compresion == CompresionEspectro.logaritmica) {
+      for (var k = 0; k < mags.length; k++) {
+        if (_claseDeBin[k] >= 0 && mags[k] > pico) pico = mags[k];
+      }
+    }
+
     final chroma = List<double>.filled(12, 0);
     var total = 0.0;
     for (var k = 0; k < mags.length; k++) {
       final pc = _claseDeBin[k];
       if (pc < 0) continue;
-      final potencia = mags[k] * mags[k];
-      chroma[pc] += potencia;
-      total += potencia;
+      final m = mags[k];
+      final peso = switch (compresion) {
+        CompresionEspectro.potencia => m * m,
+        CompresionEspectro.magnitud => m,
+        CompresionEspectro.logaritmica =>
+          pico <= 0 ? 0.0 : log(1 + gamma * (m / pico)),
+      };
+      chroma[pc] += peso;
+      total += peso;
     }
     if (total <= 0) return null;
     for (var i = 0; i < 12; i++) {

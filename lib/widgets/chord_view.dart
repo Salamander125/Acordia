@@ -17,11 +17,15 @@ class ChordView extends StatelessWidget {
     this.onPosition,
     this.showName = true,
     this.showNotes = true,
+    this.etiqueta,
   });
 
   final ResolvedChord resolved;
   final PracticeInstrument instrument;
   final int position;
+
+  /// Matiz que desambigua la forma ("cejilla", "traste 5"), bajo el nombre.
+  final String? etiqueta;
 
   /// Si no es `null` y hay más de una posición, muestra flechas para cambiarla.
   final ValueChanged<int>? onPosition;
@@ -54,6 +58,23 @@ class ChordView extends StatelessWidget {
             style: theme.textTheme.titleMedium
                 ?.copyWith(color: scheme.onSurfaceVariant),
           ),
+          if (etiqueta != null) ...[
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              decoration: BoxDecoration(
+                color: scheme.primary.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                etiqueta!,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: scheme.primary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
         ],
         _diagram(context, isGuitar, count, safePos),

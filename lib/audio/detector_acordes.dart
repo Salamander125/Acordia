@@ -1,8 +1,10 @@
 /// Escucha el micro y avisa cuando suena el acorde objetivo.
 ///
 /// Junta las piezas del Árbol 10 en una sola herramienta reutilizable: captura
-/// ([CapturaAudio]) → cromagrama ([Cromagrama]) → validación contra el acorde
-/// pedido ([ValidadorAcorde]) → confirmación con un tiempo mínimo sonando bien.
+/// ([CapturaAudio]) → cromagrama ([Cromagrama]) → suavizado de las últimas
+/// ventanas ([SuavizadorCroma]) → parecido con la plantilla del acorde pedido
+/// ([ValidadorAcorde]) → confirmación, que exige un rasgueo nuevo
+/// ([PortalAtaque]) y acepta al instante si el parecido es clarísimo.
 /// La usan el entrenador de acordes y los modos de práctica, para no repetir el
 /// mismo bucle en cada pantalla.
 ///
@@ -11,10 +13,13 @@
 /// por bien tocado, hasta que se cambia de objetivo con [objetivoNuevo].
 library;
 
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'cromagrama.dart';
 import 'captura_audio.dart';
+import 'portal_ataque.dart';
+import 'suavizador_croma.dart';
 import 'validador_acorde.dart';
 
 /// Una lectura de una ventana: el resultado de validar y el cromagrama crudo
@@ -29,25 +34,42 @@ class DetectorAcordes {
   DetectorAcordes({
     this.sampleRate = 16000,
     this.tamano = 4096,
+    this.salto = 1024,
     this.validador = const ValidadorAcorde(),
-    this.tiempoAcierto = const Duration(milliseconds: 350),
+    this.fotogramasAcierto = 3,
+    int ventanasSuavizado = 3,
   })  : _crom = Cromagrama(sampleRate: sampleRate, tamano: tamano),
-        _captura = CapturaAudio(sampleRate: sampleRate);
+        _captura = CapturaAudio(sampleRate: sampleRate),
+        _suavizador = SuavizadorCroma(ventanas: ventanasSuavizado);
 
   final int sampleRate;
   final int tamano;
+
+  /// Cada cuántas muestras nuevas se vuelve a analizar (ventana deslizante).
+  /// 1024 a 16 kHz ≈ 64 ms: fotogramas solapados y reacción rápida.
+  final int salto;
+
   final ValidadorAcorde validador;
 
-  /// Tiempo que hay que mantener el acorde sonando bien para darlo por bueno.
-  final Duration tiempoAcierto;
+  /// Cuántos fotogramas buenos seguidos hacen falta para dar el acorde por
+  /// tocado. Con salto de ~64 ms, 3 fotogramas ≈ 0,2 s una vez suena bien.
+  final int fotogramasAcierto;
 
   final Cromagrama _crom;
   final CapturaAudio _captura;
+  final PortalAtaque _portal = PortalAtaque();
+  final SuavizadorCroma _suavizador;
   final List<double> _buffer = [];
   bool _procesando = false;
 
-  List<int> _objetivo = const [];
-  DateTime? _desde;
+  /// Plantilla de croma esperada del acorde objetivo (12 valores).
+  List<double> _plantilla = const [];
+
+  /// Plantillas de los demás acordes en juego: el objetivo tiene que puntuar
+  /// más que todas ellas (ver [ValidadorAcorde.evaluar]).
+  List<List<double>> _rivales = const [];
+  int _buenos = 0;
+  int _nuevos = 0;
   bool _acertado = false;
 
   /// Se llama en cada ventana analizada (haya o no acierto).
@@ -59,20 +81,30 @@ class DetectorAcordes {
   /// Pide permiso de micrófono (lo solicita al usuario si hace falta).
   Future<bool> tienePermiso() => _captura.tienePermiso();
 
-  /// Empieza a escuchar con un primer acorde objetivo (sus clases de altura).
+  /// Empieza a escuchar con un primer acorde objetivo (su plantilla de croma).
   Future<void> iniciar(
-    List<int> objetivo, {
+    List<double> plantilla, {
+    List<List<double>> rivales = const [],
     void Function(Object error)? onError,
   }) async {
-    _objetivo = objetivo;
+    _plantilla = plantilla;
+    _rivales = rivales;
     _reiniciar();
+    _portal.reiniciar(); // primer rasgueo arma
     await _captura.iniciar(_onMuestras, onError: onError);
   }
 
   /// Cambia el acorde objetivo y reinicia la detección (al pasar de acorde).
-  void objetivoNuevo(List<int> objetivo) {
-    _objetivo = objetivo;
+  void objetivoNuevo(
+    List<double> plantilla, {
+    List<List<double>> rivales = const [],
+  }) {
+    _plantilla = plantilla;
+    _rivales = rivales;
     _reiniciar();
+    // Desarma pero conserva la envolvente: la cola del acorde anterior no cuela;
+    // hay que volver a rasguear.
+    _portal.rearmar();
   }
 
   Future<void> parar() => _captura.parar();
@@ -81,37 +113,70 @@ class DetectorAcordes {
 
   void _reiniciar() {
     _acertado = false;
-    _desde = null;
+    _buenos = 0;
+    _nuevos = 0;
     _buffer.clear();
+    // Tiramos la historia del suavizado: el acorde anterior no debe promediarse
+    // con el nuevo.
+    _suavizador.reiniciar();
   }
 
   void _onMuestras(Float64List m) {
     _buffer.addAll(m);
-    final maxLen = tamano * 2;
+    _nuevos += m.length;
+    // Guardamos solo lo justo para una ventana más un salto.
+    final maxLen = tamano + salto;
     if (_buffer.length > maxLen) {
       _buffer.removeRange(0, _buffer.length - maxLen);
     }
-    if (!_procesando && _buffer.length >= tamano) _procesar();
+    // Analizamos cuando hay ventana completa y han entrado al menos un salto de
+    // muestras nuevas: ventana deslizante con cadencia fija.
+    if (!_procesando && _buffer.length >= tamano && _nuevos >= salto) {
+      _nuevos = 0;
+      _procesar();
+    }
   }
 
   void _procesar() {
     _procesando = true;
     try {
-      final chroma = _crom.calcular(_buffer);
-      if (chroma == null) return; // silencio: no cambiamos nada
-      final r = validador.evaluar(chroma, _objetivo);
+      final armado = _portal.actualizar(_rms());
+      final crudo = _crom.calcular(_buffer);
+      if (crudo == null) {
+        _buenos = 0; // silencio: se corta la racha de fotogramas buenos
+        return;
+      }
+      // Promediamos con las ventanas recientes: el ruido del ataque se cancela y
+      // queda la armonía, que es lo que se repite.
+      final chroma = _suavizador.suavizar(crudo);
+      final r = validador.evaluar(chroma, _plantilla, rivales: _rivales);
       onLectura?.call(LecturaAcorde(r, chroma));
-      if (r.coincide) {
-        _desde ??= DateTime.now();
-        if (!_acertado && DateTime.now().difference(_desde!) >= tiempoAcierto) {
+      if (r.coincide && armado) {
+        // Solo cuenta si hubo un rasgueo nuevo (portal armado): así la cola del
+        // acorde anterior no confirma el siguiente aunque se parezca.
+        _buenos++;
+        // Umbral de dos niveles: si está clarísimo, no esperamos a la racha.
+        if (!_acertado && (r.inmediato || _buenos >= fotogramasAcierto)) {
           _acertado = true;
           onAcierto?.call();
         }
-      } else {
-        _desde = null;
+      } else if (!r.coincide) {
+        _buenos = 0;
       }
     } finally {
       _procesando = false;
     }
+  }
+
+  /// Volumen (RMS) de las últimas [tamano] muestras, para detectar el ataque.
+  double _rms() {
+    final n = _buffer.length < tamano ? _buffer.length : tamano;
+    if (n == 0) return 0;
+    final desde = _buffer.length - n;
+    var s = 0.0;
+    for (var i = desde; i < _buffer.length; i++) {
+      s += _buffer[i] * _buffer[i];
+    }
+    return math.sqrt(s / n);
   }
 }

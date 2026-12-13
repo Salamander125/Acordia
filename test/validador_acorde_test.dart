@@ -44,24 +44,51 @@ void main() {
     });
   });
 
-  group('ValidadorAcorde (puro)', () {
+  group('ValidadorAcorde (parecido por coseno)', () {
     const v = ValidadorAcorde();
     final doMayor = List<double>.filled(12, 0);
     doMayor[0] = doMayor[4] = doMayor[7] = 1 / 3; // C, E, G
 
-    test('acepta el acorde cuyas notas suenan', () {
-      expect(v.evaluar(doMayor, [0, 4, 7]).coincide, isTrue);
+    test('acepta el acorde cuya plantilla coincide', () {
+      expect(v.evaluar(doMayor, plantillaDeClases([0, 4, 7])).coincide, isTrue);
     });
 
-    test('rechaza un acorde al que le falta una nota', () {
-      // La menor = A, C, E (9, 0, 4): comparte C y E, pero no suena el La.
-      final r = v.evaluar(doMayor, [9, 0, 4]);
+    test('con rivales, gana el acorde que de verdad suena', () {
+      // Tocando Do mayor, pedimos La menor (comparte Do y Mi). Aunque su
+      // parecido sea alto, el propio Do mayor puntúa más: no cuela.
+      final r = v.evaluar(
+        doMayor,
+        plantillaDeClases([9, 0, 4]), // La menor
+        rivales: [plantillaDeClases([0, 4, 7])], // Do mayor
+        nombresRivales: const ['C'],
+      );
       expect(r.coincide, isFalse);
-      expect(r.peorNota, lessThan(v.umbralNota));
+      expect(r.mejorRival, greaterThan(r.parecido));
+      expect(r.quienRival, 'C');
     });
 
-    test('sin notas objetivo no coincide', () {
-      expect(v.evaluar(doMayor, const <int>[]).coincide, isFalse);
+    test('el acorde correcto sí pasa aunque haya rivales', () {
+      final r = v.evaluar(
+        doMayor,
+        plantillaDeClases([0, 4, 7]), // Do mayor
+        rivales: [plantillaDeClases([9, 0, 4])], // La menor
+      );
+      expect(r.coincide, isTrue);
+      expect(r.parecido, greaterThan(r.mejorRival));
+    });
+
+    test('plantilla vacía no coincide', () {
+      expect(v.evaluar(doMayor, plantillaDeClases(const [])).coincide, isFalse);
+    });
+  });
+
+  group('plantillaArmonica modela los sobretonos', () {
+    test('una quinta pone energía en la quinta por el 3er armónico', () {
+      // Solo la fundamental Do (MIDI 48): su 3er armónico cae en Sol.
+      final t = plantillaArmonica([48]);
+      expect(t[0], greaterThan(0)); // Do (fundamental)
+      expect(t[7], greaterThan(0)); // Sol (quinta, del 3er armónico)
+      expect(t[7], lessThan(t[0])); // pero menos que la fundamental
     });
   });
 
@@ -70,18 +97,14 @@ void main() {
     const v = ValidadorAcorde();
     final c = crom.calcular(_tono([261.63, 329.63, 392.00], n, fs))!;
 
-    test('un Do mayor tocado valida contra C mayor del modelo', () {
-      expect(
-        v.evaluar(c, Chord.named('C', 'major').notePitchClasses).coincide,
-        isTrue,
-      );
+    test('un Do mayor tocado valida contra la plantilla de C mayor', () {
+      final t = plantillaDeClases(Chord.named('C', 'major').notePitchClasses);
+      expect(v.evaluar(c, t).coincide, isTrue);
     });
 
     test('ese mismo Do mayor no valida como La menor', () {
-      expect(
-        v.evaluar(c, Chord.named('A', 'minor').notePitchClasses).coincide,
-        isFalse,
-      );
+      final t = plantillaDeClases(Chord.named('A', 'minor').notePitchClasses);
+      expect(v.evaluar(c, t).coincide, isFalse);
     });
   });
 }

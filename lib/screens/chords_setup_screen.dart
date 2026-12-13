@@ -83,13 +83,11 @@ class _ChordsSetupScreenState extends State<ChordsSetupScreen> {
     final service = _service;
     if (service == null) return 0;
     final isGuitar = guitar ?? _isGuitar;
-    return service
-        .practiceChords(
-          nivelMax: nivelMax,
-          guitar: isGuitar,
-          onlyBarre: _settings.onlyBarre && isGuitar,
-        )
-        .length;
+    return service.conteoJuego(
+      nivelMax: nivelMax,
+      guitar: isGuitar,
+      onlyBarre: _settings.onlyBarre && isGuitar,
+    );
   }
 
   int get _matchCount => _countFor(_settings.nivelMax);
