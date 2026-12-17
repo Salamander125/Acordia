@@ -75,6 +75,23 @@ licencias que arrastrar.
 (`assets/sounds/afinada.wav`, un seno con envolvente). No se adoptó ninguna
 muestra de terceros, así que no hay licencia de audio que arrastrar.
 
+### Persistencia (Árbol 4) — ✅ `drift` MIT, `sqlite3_flutter_libs` MIT
+
+| Paquete | Versión | Licencia | Para qué |
+|---|---|---|---|
+| `drift` | 2.36.0 | MIT | Capa de BDD sobre SQLite: tablas tipadas, consultas reactivas (`.watch()`), migraciones. |
+| `sqlite3_flutter_libs` | 0.6.0+eol | MIT | Empaqueta el binario nativo de SQLite para Android/Windows. |
+| `sqlite3` | 3.9.3 | MIT | Bindings Dart de SQLite, usados internamente por `drift`. |
+| `path` | 1.9.1 | BSD-3-Clause | Construir la ruta del fichero de la BDD. Ya era dependencia transitiva; ahora directa. |
+
+Las cuatro permisivas, sin copyleft. Con esto queda resuelto el ⚠️ de `drift`
+que tenía el Árbol 4 pendiente de comprobar.
+
+**Nota sobre `sqlite3_flutter_libs` 0.6.0+eol:** el sufijo `+eol` es parte del
+número de versión que publica el propio paquete (marca que esa build ya no
+recibe soporte de su autor), no una señal de licencia ni de seguridad. Revisar
+si hay alternativa mejor soportada antes de publicar la app.
+
 ### Audio: validación de acordes (Árbol 10) — ✅ `fftea` Apache-2.0
 
 | Paquete | Versión | Licencia | Para qué |

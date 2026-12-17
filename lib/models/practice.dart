@@ -30,6 +30,12 @@ enum PracticeMode {
   hastaAcertar(
     'Hasta que suene',
     'Sin prisa: no pasas de acorde hasta que lo das por bien tocado.',
+  ),
+
+  /// Solo el nombre, sin diagrama: hay que saber tocarlo de memoria.
+  aCiegas(
+    'A ciegas',
+    'Solo el nombre del acorde. Sin diagrama: tienes que saber dónde va.',
   );
 
   const PracticeMode(this.label, this.description);

@@ -14,6 +14,8 @@ import '../models/afinacion.dart';
 import '../services/afinacion_repository.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_background.dart';
+import '../widgets/clavijero_afinacion.dart';
+import '../widgets/pua_afinacion.dart';
 
 /// Afinador dirigido: eliges una afinación (o te creas la tuya) y, al tocar una
 /// cuerda, detecta sola a qué cuerda te acercas y te dice si estás por encima o
@@ -769,6 +771,12 @@ class _AfinacionSheetState extends State<_AfinacionSheet> {
 
   _Vista _vista = _Vista.rapidas;
 
+  /// Lo que se ha escrito en el buscador de la biblioteca.
+  String _busca = '';
+
+  /// Familia elegida en la biblioteca; null es "todas".
+  String? _familia;
+
   late Afinacion _base; // la afinación elegida, sin transponer
   late int _offset;
 
@@ -865,13 +873,18 @@ class _AfinacionSheetState extends State<_AfinacionSheet> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
 
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-            16, 12, 16, MediaQuery.of(context).viewInsets.bottom + 16),
-        child: SingleChildScrollView(
+    // Altura constante para las tres vistas. Antes la hoja medía lo que
+    // midiera su contenido: las rápidas ocupaban media pantalla y la
+    // biblioteca entera, y al moverte entre ellas la hoja daba un salto.
+    final alto = MediaQuery.sizeOf(context).height;
+
+    return SizedBox(
+      height: alto * 0.86,
+      child: SafeArea(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+              16, 12, 16, MediaQuery.of(context).viewInsets.bottom + 16),
           child: Column(
-            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Center(
@@ -885,11 +898,13 @@ class _AfinacionSheetState extends State<_AfinacionSheet> {
                 ),
               ),
               const SizedBox(height: 16),
-              switch (_vista) {
-                _Vista.rapidas => _vistaRapidas(theme, scheme),
-                _Vista.biblioteca => _vistaBiblioteca(theme, scheme),
-                _Vista.editor => _vistaEditor(theme, scheme),
-              },
+              Expanded(
+                child: switch (_vista) {
+                  _Vista.rapidas => _vistaRapidas(theme, scheme),
+                  _Vista.biblioteca => _vistaBiblioteca(theme, scheme),
+                  _Vista.editor => _vistaEditor(theme, scheme),
+                },
+              ),
             ],
           ),
         ),
@@ -897,156 +912,282 @@ class _AfinacionSheetState extends State<_AfinacionSheet> {
     );
   }
 
-  // --- Vista: acceso rápido -------------------------------------------------
-
-  Widget _vistaRapidas(ThemeData theme, ColorScheme scheme) {
-    final rapidas = _repo.rapidas;
+  /// El esqueleto que comparten las tres vistas de la hoja: **cabecera y
+  /// botón anclados, y solo el centro se desplaza**.
+  ///
+  /// Así el botón de acción está siempre en el mismo sitio, se vea lo que se
+  /// vea, y nunca hay que bajar rodando para encontrarlo.
+  Widget _armazon({
+    required Widget cabecera,
+    required Widget cuerpo,
+    required Widget pie,
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Text('Afinación',
-              style: theme.textTheme.headlineSmall
-                  ?.copyWith(fontWeight: FontWeight.w700)),
-        ),
-        const SizedBox(height: 2),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Text(
-            'Tus afinaciones a mano. Tócala para usarla.',
-            style: theme.textTheme.bodyMedium
-                ?.copyWith(color: scheme.onSurfaceVariant),
+        cabecera,
+        const SizedBox(height: 14),
+        Expanded(
+          child: SingleChildScrollView(
+            physics: const ClampingScrollPhysics(),
+            child: cuerpo,
           ),
         ),
-        const SizedBox(height: 16),
-        for (final a in rapidas) ...[
-          _TileAfinacion(
-            nombre: a.nombre,
-            notas: a.cuerdas,
-            selected: _base.clave == a.clave,
-            etiqueta: a.esMia ? 'mía' : null,
-            onTap: () => _elegir(a),
-          ),
-          const SizedBox(height: 8),
-        ],
-        const SizedBox(height: 6),
-        _bloqueTransponer(theme, scheme),
-        const SizedBox(height: 12),
-        Row(
+        const SizedBox(height: 14),
+        pie,
+      ],
+    );
+  }
+
+  // --- Vista: acceso rápido -------------------------------------------------
+
+  /// Las afinaciones a mano, en púas. Todo cabe de una vez: nada de bajar
+  /// rodando para encontrar el botón de confirmar.
+  Widget _vistaRapidas(ThemeData theme, ColorScheme scheme) {
+    final rapidas = _repo.rapidas;
+    final activa = rapidas.where((a) => a.clave == _base.clave).firstOrNull;
+
+    return _armazon(
+      // Título y accesos en la misma línea: dos filas de botones abajo
+      // costaban cien píxeles que no sobran.
+      cabecera: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              child: OutlinedButton.icon(
-                onPressed: () => setState(() => _vista = _Vista.biblioteca),
-                icon: const Icon(Icons.library_music_rounded, size: 18),
-                label: const Text('Biblioteca'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Afinación',
+                      style: theme.textTheme.titleLarge
+                          ?.copyWith(fontWeight: FontWeight.w800)),
+                  Text(
+                    'Tócala para usarla.',
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: _abrirEditorNuevo,
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('Crear'),
-              ),
+            IconButton(
+              onPressed: () => setState(() => _vista = _Vista.biblioteca),
+              icon: const Icon(Icons.library_music_rounded),
+              tooltip: 'Biblioteca',
+            ),
+            IconButton(
+              onPressed: _abrirEditorNuevo,
+              icon: const Icon(Icons.add_rounded),
+              tooltip: 'Crear afinación',
             ),
           ],
         ),
-        const SizedBox(height: 12),
-        FilledButton(
-          onPressed: _confirmar,
-          style:
-              FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-          child: const Text('Usar esta afinación'),
-        ),
-      ],
+      cuerpo: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _rejillaPuas(rapidas, anchoObjetivo: 108, onTap: _elegir),
+          if (activa != null) ...[
+            const SizedBox(height: 16),
+            // La cuerda a cuerda de la elegida, en versión corta.
+            ClavijeroAfinacion(
+              cuerdas: activa.cuerdas,
+              resaltado: true,
+              compacto: true,
+            ),
+          ],
+          const SizedBox(height: 16),
+          _bloqueTransponer(theme, scheme),
+        ],
+      ),
+      pie: FilledButton(
+        onPressed: _confirmar,
+        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+        child: const Text('Usar esta afinación'),
+      ),
     );
+  }
+
+  /// Rejilla de púas que se reparte sola: calcula cuántas columnas caben para
+  /// un ancho objetivo y les da a todas el mismo tamaño.
+  Widget _rejillaPuas(
+    List<Afinacion> lista, {
+    required double anchoObjetivo,
+    required void Function(Afinacion) onTap,
+    bool conEstrella = false,
+  }) {
+    if (lista.isEmpty) return const SizedBox.shrink();
+    return LayoutBuilder(
+      builder: (context, c) {
+        const hueco = 10.0;
+        final columnas =
+            ((c.maxWidth + hueco) / (anchoObjetivo + hueco)).floor().clamp(2, 6);
+        final ancho = (c.maxWidth - hueco * (columnas - 1)) / columnas;
+        return Wrap(
+          // Centrada: con cinco púas en tres columnas, la última fila se
+          // quedaba pegada a la izquierda y el bloque entero salía torcido.
+          alignment: WrapAlignment.center,
+          spacing: hueco,
+          runSpacing: hueco,
+          children: [
+            for (final a in lista)
+              PuaAfinacion(
+                afinacion: a,
+                activa: a.clave == _base.clave,
+                ancho: ancho,
+                onTap: () => onTap(a),
+                onLongPress: a.esMia ? () => _menuMia(a) : null,
+                enRapidas: conEstrella ? _repo.estaEnRapidas(a) : null,
+                onEstrella: conEstrella ? () => _toggleRapida(a) : null,
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// Editar o borrar una afinación tuya. Va en pulsación larga porque meter
+  /// dos botones más dentro de la púa la convertía en un panel de mandos.
+  Future<void> _menuMia(Afinacion a) async {
+    final accion = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.edit_rounded),
+              title: Text('Editar "${a.nombre}"'),
+              onTap: () => Navigator.pop(ctx, 'editar'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline_rounded),
+              title: const Text('Borrar'),
+              onTap: () => Navigator.pop(ctx, 'borrar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || accion == null) return;
+    if (accion == 'editar') {
+      _abrirEditorDe(a);
+    } else {
+      await _borrarMia(a);
+    }
   }
 
   // --- Vista: biblioteca ----------------------------------------------------
 
+  /// La biblioteca: **buscador, filtros por familia y rejilla**.
+  ///
+  /// Antes era una lista larga con rótulos y tiles, y encontrar algo era bajar
+  /// rodando hasta dar con ello. Con doce afinaciones de fábrica más las tuyas
+  /// eso ya no vale: aquí escribes "drop", o tocas la familia, y lo tienes.
   Widget _vistaBiblioteca(ThemeData theme, ColorScheme scheme) {
-    final mias = _repo.mias;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+    final todas = _repo.biblioteca;
+    final busca = _busca.trim().toLowerCase();
+
+    bool pasa(Afinacion a) {
+      if (_familia == 'Mías' && !a.esMia) return false;
+      if (_familia != null && _familia != 'Mías' && a.familia != _familia) {
+        return false;
+      }
+      if (busca.isEmpty) return true;
+      // Busca por nombre y también por las notas: "dadgad" o "d a d" valen.
+      final notas =
+          a.cuerdas.map(nombreDeMidi).join(' ').toLowerCase();
+      return a.nombre.toLowerCase().contains(busca) ||
+          notas.contains(busca) ||
+          notas.replaceAll(' ', '').contains(busca);
+    }
+
+    final filtradas = todas.where(pasa).toList();
+    final familias = <String?>[null, ...familiasAfinacion, 'Mías'];
+
+    return _armazon(
+      cabecera: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
         _cabeceraConVolver(
-            theme, 'Biblioteca', 'Marca con ★ las que quieres tener a mano.'),
+          theme,
+          'Biblioteca',
+          'La estrella la deja a mano. Mantén pulsada una tuya para editarla.',
+        ),
         const SizedBox(height: 14),
-        for (final familia in familiasAfinacion) ...[
-          _rotuloFamilia(theme, scheme, familia),
-          const SizedBox(height: 8),
-          for (final a
-              in afinacionesGuitarra.where((x) => x.familia == familia)) ...[
-            _tileBiblioteca(a, esMia: false),
-            const SizedBox(height: 8),
-          ],
-          const SizedBox(height: 6),
+        TextField(
+          onChanged: (v) => setState(() => _busca = v),
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(
+            isDense: true,
+            hintText: 'Buscar por nombre o por notas',
+            prefixIcon: const Icon(Icons.search_rounded, size: 20),
+            suffixIcon: _busca.isEmpty
+                ? null
+                : IconButton(
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                    onPressed: () => setState(() => _busca = ''),
+                    tooltip: 'Limpiar',
+                  ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        // Los filtros en una tira horizontal: con cinco familias no caben en
+        // una línea de móvil y partirlos en dos filas come alto.
+        SizedBox(
+          height: 36,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: familias.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (context, i) {
+              final f = familias[i];
+              final activa = _familia == f;
+              return FilterChip(
+                label: Text(f ?? 'Todas'),
+                selected: activa,
+                showCheckmark: false,
+                visualDensity: VisualDensity.compact,
+                onSelected: (_) => setState(() => _familia = activa ? null : f),
+              );
+            },
+          ),
+        ),
         ],
-        _rotuloFamilia(theme, scheme, 'Creadas por mí'),
-        const SizedBox(height: 8),
-        if (mias.isEmpty)
+      ),
+      cuerpo: filtradas.isEmpty ?
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-            child: Text(
-              'Aún no has creado ninguna. Dale a "Crear afinación".',
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: scheme.onSurfaceVariant),
+            padding: const EdgeInsets.symmetric(vertical: 32),
+            child: Column(
+              children: [
+                Icon(Icons.search_off_rounded,
+                    size: 34, color: scheme.onSurfaceVariant),
+                const SizedBox(height: 10),
+                Text(
+                  'Nada con eso.',
+                  style: theme.textTheme.titleSmall,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Prueba con otro nombre, o créala tú.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ],
             ),
           )
-        else
-          for (final a in mias) ...[
-            _tileBiblioteca(a, esMia: true),
-            const SizedBox(height: 8),
-          ],
-        const SizedBox(height: 10),
-        FilledButton.icon(
-          onPressed: _abrirEditorNuevo,
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('Crear afinación'),
-          style:
-              FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-        ),
-      ],
-    );
-  }
-
-  Widget _tileBiblioteca(Afinacion a, {required bool esMia}) {
-    final scheme = Theme.of(context).colorScheme;
-    final enRapidas = _repo.estaEnRapidas(a);
-    return _TileAfinacion(
-      nombre: a.nombre,
-      notas: a.cuerdas,
-      selected: _base.clave == a.clave,
-      onTap: () => _elegir(a),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (esMia) ...[
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              onPressed: () => _abrirEditorDe(a),
-              icon: const Icon(Icons.edit_rounded, size: 20),
-              tooltip: 'Editar',
-            ),
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              onPressed: () => _borrarMia(a),
-              icon: const Icon(Icons.delete_outline_rounded, size: 20),
-              tooltip: 'Borrar',
-            ),
-          ],
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            onPressed: () => _toggleRapida(a),
-            icon: Icon(
-              enRapidas ? Icons.star_rounded : Icons.star_border_rounded,
-              color: enRapidas ? AppTheme.copper : scheme.onSurfaceVariant,
-              size: 22,
-            ),
-            tooltip: enRapidas ? 'Quitar del acceso rápido' : 'Tener a mano',
+        : _rejillaPuas(
+            filtradas,
+            anchoObjetivo: 112,
+            conEstrella: true,
+            onTap: _elegir,
           ),
-        ],
+      pie: FilledButton.icon(
+        onPressed: _abrirEditorNuevo,
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('Crear afinación'),
+        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
       ),
     );
   }
@@ -1054,15 +1195,15 @@ class _AfinacionSheetState extends State<_AfinacionSheet> {
   // --- Vista: editor --------------------------------------------------------
 
   Widget _vistaEditor(ThemeData theme, ColorScheme scheme) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _cabeceraConVolver(
-          theme,
-          _editId == null ? 'Nueva afinación' : 'Editar afinación',
-          'Ponle nombre y ajusta cada cuerda.',
-        ),
-        const SizedBox(height: 14),
+    return _armazon(
+      cabecera: _cabeceraConVolver(
+        theme,
+        _editId == null ? 'Nueva afinación' : 'Editar afinación',
+        'Ponle nombre y ajusta cada cuerda.',
+      ),
+      cuerpo: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
         TextField(
           controller: _nombreCtrl,
           textCapitalization: TextCapitalization.sentences,
@@ -1074,15 +1215,14 @@ class _AfinacionSheetState extends State<_AfinacionSheet> {
         ),
         const SizedBox(height: 14),
         _editorNotas(theme, scheme),
-        const SizedBox(height: 16),
-        FilledButton.icon(
-          onPressed: _guardarMia,
-          icon: const Icon(Icons.check_rounded),
-          label: const Text('Guardar'),
-          style:
-              FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-        ),
-      ],
+        ],
+      ),
+      pie: FilledButton.icon(
+        onPressed: _guardarMia,
+        icon: const Icon(Icons.check_rounded),
+        label: const Text('Guardar'),
+        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+      ),
     );
   }
 
@@ -1167,20 +1307,6 @@ class _AfinacionSheetState extends State<_AfinacionSheet> {
     );
   }
 
-  Widget _rotuloFamilia(ThemeData theme, ColorScheme scheme, String texto) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Text(
-        texto,
-        style: theme.textTheme.titleSmall?.copyWith(
-          color: scheme.onSurfaceVariant,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.3,
-        ),
-      ),
-    );
-  }
-
   Widget _bloqueTransponer(ThemeData theme, ColorScheme scheme) {
     final notas = _base.transportar(_offset).cuerdas;
     return Container(
@@ -1236,121 +1362,6 @@ class _AfinacionSheetState extends State<_AfinacionSheet> {
             ],
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// Una ficha de afinación: el nombre y, debajo, sus notas en cuadritos.
-class _TileAfinacion extends StatelessWidget {
-  const _TileAfinacion({
-    required this.nombre,
-    required this.selected,
-    required this.onTap,
-    this.notas,
-    this.icono,
-    this.etiqueta,
-    this.trailing,
-  });
-
-  final String nombre;
-  final bool selected;
-  final VoidCallback onTap;
-  final List<int>? notas;
-  final IconData? icono;
-
-  /// Distintivo pequeño junto al nombre (p. ej. "mía").
-  final String? etiqueta;
-
-  /// Qué va a la derecha. Si se da, sustituye al tic de seleccionada.
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final accent = scheme.primary;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            color: selected
-                ? Color.lerp(scheme.surface, accent, 0.14)
-                : scheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: selected ? accent : scheme.outlineVariant,
-              width: selected ? 2 : 1,
-            ),
-          ),
-          child: Row(
-            children: [
-              if (icono != null) ...[
-                Icon(icono,
-                    color: selected ? accent : scheme.onSurfaceVariant),
-                const SizedBox(width: 12),
-              ],
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(nombre,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleMedium
-                                  ?.copyWith(fontWeight: FontWeight.w700)),
-                        ),
-                        if (etiqueta != null) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 7, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: accent.withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              etiqueta!,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: accent,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    if (notas != null) ...[
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          for (final m in notas!)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 5),
-                              child: _NotaMini(
-                                  nombre: nombreDeMidi(m), resaltado: selected),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              if (trailing != null)
-                trailing!
-              else if (selected)
-                Icon(Icons.check_circle_rounded, color: accent),
-            ],
-          ),
-        ),
       ),
     );
   }

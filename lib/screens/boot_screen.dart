@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_background.dart';
 import '../widgets/brand_mark.dart';
-import 'home_shell.dart';
+import 'home_screen.dart';
 
 /// La primera cara que ve el usuario: el logo se dibuja solo sobre el fondo de
 /// la sala de ensayo, entra el nombre, entra el lema y la pantalla cede el
@@ -57,7 +57,7 @@ class _BootScreenState extends State<BootScreen>
       duration: const Duration(milliseconds: 520),
       switchInCurve: Curves.easeOut,
       switchOutCurve: Curves.easeIn,
-      child: _done ? const HomeShell() : _intro(context),
+      child: _done ? const HomeScreen() : _intro(context),
     );
   }
 

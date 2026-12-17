@@ -32,10 +32,9 @@ void main() {
     await tester.pumpWidget(_app(ChordsSetupScreen(service: service)));
     await tester.pump();
 
-    // La barra de pasos nombra los tres durante todo el flujo.
-    expect(find.text('Instrumento'), findsOneWidget);
-    expect(find.text('Modo'), findsOneWidget);
-    expect(find.text('Qué acordes'), findsOneWidget);
+    // Ya no hay barra de pasos arriba: comía alto sin decir nada que el
+    // título del paso y el botón de "Atrás" no digan ya.
+    expect(find.text('Instrumento'), findsNothing);
 
     // Paso 1: elegir instrumento avanza solo.
     expect(find.text('¿Con qué vas a tocar?'), findsOneWidget);

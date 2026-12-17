@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:acordia/screens/chords_setup_screen.dart';
 import 'package:acordia/screens/home_screen.dart';
 import 'package:acordia/theme/app_theme.dart';
 
@@ -8,10 +9,7 @@ void main() {
   testWidgets('La pantalla de inicio muestra la marca y los accesos',
       (tester) async {
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light(),
-        home: HomeScreen(onOpenSection: (_) {}),
-      ),
+      MaterialApp(theme: AppTheme.light(), home: const HomeScreen()),
     );
     await tester.pump();
 
@@ -19,11 +17,14 @@ void main() {
     expect(find.text(AppTheme.appName), findsOneWidget);
     expect(find.text(AppTheme.tagline), findsOneWidget);
 
-    // Accesos a las secciones.
+    // Accesos.
     expect(find.text('¿Qué practicamos hoy?'), findsOneWidget);
-    expect(find.text('Canciones'), findsOneWidget);
     expect(find.text('A tocar acordes'), findsOneWidget);
     expect(find.text('Afinador'), findsOneWidget);
+
+    // Canciones está desactivada por ahora: no debe aparecer.
+    expect(find.text('Canciones'), findsNothing);
+
     // La lista es perezosa: hay que bajar hasta la última tarjeta.
     await tester.scrollUntilVisible(
       find.text('Tus logros'),
@@ -33,21 +34,30 @@ void main() {
     expect(find.text('Tus logros'), findsOneWidget);
   });
 
-  testWidgets('Pulsar un acceso navega a la sección correspondiente',
-      (tester) async {
-    int? navigatedTo;
+  testWidgets('No hay barra inferior de secciones', (tester) async {
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light(),
-        home: HomeScreen(onOpenSection: (i) => navigatedTo = i),
-      ),
+      MaterialApp(theme: AppTheme.light(), home: const HomeScreen()),
+    );
+    await tester.pump();
+
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.byType(NavigationRail), findsNothing);
+  });
+
+  testWidgets('Practicar abre la pantalla de acordes, y se puede volver',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(theme: AppTheme.light(), home: const HomeScreen()),
     );
     await tester.pump();
 
     await tester.tap(find.text('A tocar acordes'));
-    expect(navigatedTo, 1);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
-    await tester.tap(find.text('Canciones'));
-    expect(navigatedTo, 2);
+    expect(find.byType(ChordsSetupScreen), findsOneWidget);
+
+    // Y hay botón de volver, porque la pantalla va empujada sobre la de inicio.
+    expect(find.byType(BackButton), findsOneWidget);
   });
 }

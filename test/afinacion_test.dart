@@ -1,5 +1,7 @@
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:acordia/data/daos/afinaciones_dao.dart';
+import 'package:acordia/data/db/app_database.dart';
 import 'package:acordia/models/afinacion.dart';
 import 'package:acordia/services/afinacion_repository.dart';
 
@@ -72,13 +74,20 @@ void main() {
   });
 
   group('AfinacionRepository', () {
-    setUp(() => SharedPreferences.setMockInitialValues({}));
+    // Una BDD nueva, en memoria, por test: nada de disco ni de
+    // SharedPreferences, y ningún test ve lo que escribió otro.
+    late AppDatabase db;
+    AfinacionRepository nuevoRepo() =>
+        AfinacionRepository(dao: AfinacionesDao(db));
+
+    setUp(() => db = AppDatabase(NativeDatabase.memory()));
+    tearDown(() => db.close());
 
     Afinacion mia(String id, String nombre) =>
         Afinacion(nombre, const [38, 45, 50, 55, 59, 64], id: id);
 
     test('De fábrica: cinco a mano y ninguna mía', () async {
-      final repo = AfinacionRepository();
+      final repo = nuevoRepo();
       await repo.load();
       expect(repo.mias, isEmpty);
       expect(repo.rapidas.map((a) => a.nombre).toList(),
@@ -88,7 +97,7 @@ void main() {
 
     test('Guardar una mía la añade a mis afinaciones y al acceso rápido',
         () async {
-      final repo = AfinacionRepository();
+      final repo = nuevoRepo();
       await repo.load();
       final a = mia('m1', 'La mía');
       await repo.guardarMia(a);
@@ -99,7 +108,7 @@ void main() {
     });
 
     test('Borrar una mía la quita de todo', () async {
-      final repo = AfinacionRepository();
+      final repo = nuevoRepo();
       await repo.load();
       final a = mia('m1', 'La mía');
       await repo.guardarMia(a);
@@ -110,7 +119,7 @@ void main() {
 
     test('fijarRapidas respeta el orden; vacío vuelve a las de fábrica',
         () async {
-      final repo = AfinacionRepository();
+      final repo = nuevoRepo();
       await repo.load();
       final dropD = afinacionesGuitarra[1];
       final estandar = afinacionesGuitarra[0];
@@ -121,11 +130,12 @@ void main() {
     });
 
     test('Lo guardado sobrevive a recargar (otro repositorio)', () async {
-      final uno = AfinacionRepository();
+      final uno = nuevoRepo();
       await uno.load();
       await uno.guardarMia(mia('m1', 'Persistente'));
 
-      final dos = AfinacionRepository();
+      // Mismo almacén, otra instancia: simula reabrir la app.
+      final dos = nuevoRepo();
       await dos.load();
       expect(dos.mias.single.nombre, 'Persistente');
       expect(dos.rapidas.any((a) => a.id == 'm1'), isTrue);
@@ -133,10 +143,11 @@ void main() {
 
     test('Una clave huérfana (mía borrada a mano) no rompe el acceso rápido',
         () async {
-      SharedPreferences.setMockInitialValues({
-        'acordia_afinaciones_rapidas_v1': '["preset:Estándar","custom:fantasma"]',
-      });
-      final repo = AfinacionRepository();
+      // Simula una mía borrada a mano en la BDD: queda su clave en el acceso
+      // rápido pero no la afinación.
+      await AfinacionesDao(db)
+          .fijarClavesRapidas(const ['preset:Estándar', 'custom:fantasma']);
+      final repo = nuevoRepo();
       await repo.load();
       expect(repo.rapidas.map((a) => a.nombre).toList(), ['Estándar']);
     });

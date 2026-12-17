@@ -20,6 +20,7 @@ import 'cromagrama.dart';
 import 'captura_audio.dart';
 import 'portal_ataque.dart';
 import 'suavizador_croma.dart';
+import 'fuente_respuesta.dart';
 import 'validador_acorde.dart';
 
 /// Una lectura de una ventana: el resultado de validar y el cromagrama crudo
@@ -30,7 +31,9 @@ class LecturaAcorde {
   final List<double> chroma;
 }
 
-class DetectorAcordes {
+/// La fuente de respuesta real: escucha el micro y avisa por los callbacks
+/// de [FuenteDeRespuesta] cuando el acorde objetivo se confirma.
+class DetectorAcordes implements FuenteDeRespuesta {
   DetectorAcordes({
     this.sampleRate = 16000,
     this.tamano = 4096,
@@ -73,15 +76,19 @@ class DetectorAcordes {
   bool _acertado = false;
 
   /// Se llama en cada ventana analizada (haya o no acierto).
+  @override
   void Function(LecturaAcorde)? onLectura;
 
   /// Se llama una sola vez al dar el acorde por bueno.
+  @override
   void Function()? onAcierto;
 
   /// Pide permiso de micrófono (lo solicita al usuario si hace falta).
+  @override
   Future<bool> tienePermiso() => _captura.tienePermiso();
 
   /// Empieza a escuchar con un primer acorde objetivo (su plantilla de croma).
+  @override
   Future<void> iniciar(
     List<double> plantilla, {
     List<List<double>> rivales = const [],
@@ -95,6 +102,7 @@ class DetectorAcordes {
   }
 
   /// Cambia el acorde objetivo y reinicia la detección (al pasar de acorde).
+  @override
   void objetivoNuevo(
     List<double> plantilla, {
     List<List<double>> rivales = const [],
@@ -107,8 +115,10 @@ class DetectorAcordes {
     _portal.rearmar();
   }
 
+  @override
   Future<void> parar() => _captura.parar();
 
+  @override
   void dispose() => _captura.dispose();
 
   void _reiniciar() {

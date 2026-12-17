@@ -1,14 +1,9 @@
-import 'dart:async';
-import 'dart:math';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
-import '../audio/detector_acordes.dart';
-import '../models/chord.dart';
 import '../models/practice.dart';
-import '../models/quips.dart';
 import '../services/chord_service.dart';
+import '../services/intento_repository.dart';
+import '../services/sesion_practica.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_background.dart';
 import '../widgets/chord_view.dart';
@@ -19,11 +14,12 @@ import '../widgets/pressable.dart';
 ///  - Descubrimiento: navegas libre por los acordes del filtro.
 ///  - Contrarreloj: cuenta atrás por acorde y pasa solo al agotarse.
 ///  - Hasta acertar: te quedas en el acorde hasta confirmar ("Lo tengo").
-///    Cuando llegue la detección de audio sustituirá a ese botón.
+///  - A ciegas: solo el nombre, sin diagrama.
 ///
-/// Además de mostrar el acorde, la pantalla **reacciona**: lleva la cuenta de
-/// la racha, mide lo que tardas en cada acorde y responde con partículas,
-/// destellos y comentarios sacados del [QuipBook] según lo que acabe de pasar.
+/// La pantalla es **tonta a propósito** (Árbol 5): toda la lógica — de dónde
+/// sale cada reto, quién lo confirma, cómo se juzga — vive en
+/// [SesionDePractica]. Aquí solo se escucha y se pinta; el día que llegue un
+/// modo nuevo, esta clase apenas crece.
 class ChordPracticeScreen extends StatefulWidget {
   const ChordPracticeScreen({
     super.key,
@@ -39,327 +35,25 @@ class ChordPracticeScreen extends StatefulWidget {
 }
 
 class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
-  final Random _rng = Random();
-  final QuipBook _quips = QuipBook();
-
-  /// Mide lo que se tarda en cada acorde, para saber si vas rápido o lento.
-  final Stopwatch _clock = Stopwatch();
-
-  late final List<CartaJuego> _pool;
-  int _index = 0;
-  CartaJuego? _current;
-  int _position = 0;
-
-  int _done = 0;
-  int _streak = 0;
-  int _best = 0;
-
-  Timer? _timer;
-  int _remaining = 0;
-
-  /// Detección por micro: confirma el acorde por oído en los modos de juego.
-  /// Queda a `null` si no hay permiso de micrófono; entonces vale el botón.
-  DetectorAcordes? _detector;
-  bool _escuchando = false;
-
-  /// Último parecido (0..1) con el acorde objetivo, para el medidor en vivo.
-  double _parecido = 0;
-
-  /// Si el acorde pedido es ahora mismo el que mejor encaja, o si suena más a
-  /// otro del repertorio (entonces el medidor no se pone verde).
-  bool _ganando = false;
-
-  /// Contadores que disparan los efectos: al cambiar, la capa correspondiente
-  /// reinicia su animación.
-  int _fxId = 0;
-  int _quipId = 0;
-  FxEvent? _fx;
-  Quip? _quip;
-
-  /// El acorde anterior acabó mal (se agotó el tiempo o costó mucho).
-  bool _lastWasBad = false;
-
-  /// Últimos acordes salidos (por nombre), para detectar repeticiones.
-  final List<String> _recent = [];
+  late final SesionDePractica _sesion;
 
   PracticeSettings get _s => widget.settings;
-
-  bool get _isPlayMode => _s.mode != PracticeMode.descubrimiento;
 
   @override
   void initState() {
     super.initState();
-    _pool = widget.service.cartasJuego(
-      nivelMax: _s.nivelMax,
-      guitar: _s.instrument.isGuitar,
-      onlyBarre: _s.onlyBarre && _s.instrument.isGuitar,
-    )..shuffle(_rng);
-
-    if (_pool.isEmpty) return;
-
-    if (_isPlayMode) {
-      _current = _pool[_rng.nextInt(_pool.length)];
-      _remember(_current!);
-      if (_s.mode == PracticeMode.contrarreloj) _startTimer();
-    }
-    _clock.start();
-    _quip = _quips.pick(QuipSituation.arranque);
-    _quipId++;
-
-    if (_isPlayMode) _iniciarAudio();
+    _sesion = SesionDePractica(
+      service: widget.service,
+      settings: _s,
+      registrar: IntentoRepository().registrar,
+    )..empezar();
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
-    _detector?.dispose();
+    _sesion.dispose();
     super.dispose();
   }
-
-  // ---------------------------------------------------------------------------
-  // Detección de acordes por micro (modos de juego)
-  // ---------------------------------------------------------------------------
-
-  /// Arranca la escucha si hay permiso de micrófono. Si no lo hay, no pasa
-  /// nada: se sigue confirmando a mano con el botón.
-  Future<void> _iniciarAudio() async {
-    final det = DetectorAcordes()
-      ..onAcierto = _onAciertoAudio
-      ..onLectura = _onLectura;
-    final ok = await det.tienePermiso();
-    if (!ok || !mounted) {
-      det.dispose();
-      return;
-    }
-    _detector = det;
-    await det.iniciar(
-      _current?.plantilla ?? const [],
-      rivales: _rivalesDe(_current),
-      onError: (_) {},
-    );
-    if (mounted) setState(() => _escuchando = true);
-  }
-
-  /// Las plantillas de los demás acordes en juego, para que el detector solo dé
-  /// por bueno el pedido si puntúa más que todos ellos. Se excluyen las formas
-  /// con el mismo nombre: son el mismo acorde, no un rival.
-  List<List<double>> _rivalesDe(CartaJuego? carta) {
-    if (carta == null) return const [];
-    return [
-      for (final c in _pool)
-        if (c.nombre != carta.nombre) c.plantilla,
-    ];
-  }
-
-  /// Cada lectura del micro: actualiza el medidor de parecido en vivo (sirve de
-  /// señal de "te oigo, vas cerca" y para calibrar el umbral).
-  void _onLectura(LecturaAcorde lectura) {
-    if (!mounted) return;
-    final p = lectura.resultado.parecido;
-    final gana = p > lectura.resultado.mejorRival;
-    if ((p - _parecido).abs() > 0.01 || gana != _ganando) {
-      setState(() {
-        _parecido = p;
-        _ganando = gana;
-      });
-    }
-  }
-
-  /// La detección da el acorde por tocado: mismo camino que pulsar "Lo tengo".
-  void _onAciertoAudio() {
-    if (mounted && _isPlayMode) _confirm();
-  }
-
-  // ---------------------------------------------------------------------------
-  // Reloj del modo contrarreloj
-  // ---------------------------------------------------------------------------
-
-  void _startTimer() {
-    _timer?.cancel();
-    _remaining = _s.secondsPerChord;
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
-      setState(() {
-        _remaining--;
-        if (_remaining <= 0) {
-          final emitted = _score(timedOut: true);
-          _nextChord(arrivalQuip: !emitted);
-          _remaining = _s.secondsPerChord;
-        }
-      });
-    });
-  }
-
-  // ---------------------------------------------------------------------------
-  // Puntuación y reacciones
-  // ---------------------------------------------------------------------------
-
-  /// Anota lo que acaba de pasar y lanza los efectos. Devuelve `true` si ha
-  /// soltado un comentario (para que el acorde siguiente no pise otro).
-  bool _score({required bool timedOut}) {
-    final seconds = _clock.elapsedMilliseconds / 1000.0;
-    _done++;
-
-    QuipSituation situation;
-    double intensity;
-
-    if (timedOut) {
-      final rompeRacha = _streak >= 3;
-      _streak = 0;
-      intensity = 0.4;
-      situation = rompeRacha ? QuipSituation.rachaRota : QuipSituation.agotado;
-    } else {
-      _streak++;
-      if (_streak > _best) _best = _streak;
-      intensity = seconds < 1.5
-          ? 1.0
-          : seconds < 3
-              ? 0.78
-              : seconds < 8
-                  ? 0.52
-                  : 0.32;
-      situation = _successSituation(seconds);
-    }
-
-    // El golpe en la mano va con la intensidad de lo que ha pasado: un acierto
-    // rápido se celebra fuerte, uno lento apenas se nota, y agotar el tiempo
-    // da un golpe seco. En el móvil esto se siente antes de que la vista
-    // llegue a leer el comentario.
-    if (timedOut) {
-      HapticFeedback.heavyImpact();
-    } else if (intensity >= 0.78) {
-      HapticFeedback.mediumImpact();
-    } else {
-      HapticFeedback.lightImpact();
-    }
-
-    _fx = FxEvent(good: !timedOut, intensity: intensity);
-    _fxId++;
-    _lastWasBad = timedOut || seconds >= 8;
-
-    // "bien" es tan corriente que solo se dice de vez en cuando.
-    if (situation == QuipSituation.bien && _rng.nextDouble() > 0.35) {
-      return false;
-    }
-
-    _quip = _quips.pick(
-      situation,
-      n: situation == QuipSituation.racha
-          ? _streak
-          : situation == QuipSituation.hito
-              ? _done
-              : null,
-    );
-    _quipId++;
-    return true;
-  }
-
-  /// Qué merece comentarse cuando el acorde sale bien, por orden de interés.
-  QuipSituation _successSituation(double seconds) {
-    if (_isStreakMilestone(_streak)) return QuipSituation.racha;
-    if (_isDoneMilestone(_done)) return QuipSituation.hito;
-    if (_done == 60 || _done == 120) return QuipSituation.maraton;
-    if (_lastWasBad && seconds < 3) return QuipSituation.remontada;
-    if (seconds < 1.5) return QuipSituation.relampago;
-    if (seconds < 3) return QuipSituation.rapido;
-    if (seconds >= 8) return QuipSituation.lento;
-    return QuipSituation.bien;
-  }
-
-  static bool _isStreakMilestone(int s) =>
-      s == 3 || s == 5 || s == 10 || s == 15 || s == 20 || (s >= 30 && s % 10 == 0);
-
-  static bool _isDoneMilestone(int d) =>
-      d == 10 || d == 25 || d == 50 || d == 100 || (d >= 150 && d % 50 == 0);
-
-  /// Comentario sobre el acorde que acaba de aparecer (lleva cejilla, es raro,
-  /// ya había salido...). Solo a veces, para que no canse.
-  void _maybeArrivalQuip(CartaJuego carta) {
-    if (_rng.nextDouble() > 0.45) return;
-
-    final situations = <QuipSituation>[];
-    if (_recent.where((c) => c == carta.nombre).length > 1) {
-      situations.add(QuipSituation.repetido);
-    }
-    if (carta.complejidad == ComplejidadCalidad.avanzada) {
-      situations.add(QuipSituation.raro);
-    }
-    if (_s.instrument.isGuitar) {
-      if (carta.tieneCejilla) situations.add(QuipSituation.cejilla);
-      if (carta.esAbierto) situations.add(QuipSituation.abierto);
-    }
-    if (situations.isEmpty) return;
-
-    _quip = _quips.pick(
-      situations[_rng.nextInt(situations.length)],
-      chord: carta.nombre,
-    );
-    _quipId++;
-  }
-
-  // ---------------------------------------------------------------------------
-  // Avanzar
-  // ---------------------------------------------------------------------------
-
-  void _remember(CartaJuego carta) {
-    _recent.add(carta.nombre);
-    while (_recent.length > 5) {
-      _recent.removeAt(0);
-    }
-  }
-
-  CartaJuego _pickRandomDifferent() {
-    if (_pool.length < 2) return _current ?? _pool.first;
-    var next = _current!;
-    while (next == _current) {
-      next = _pool[_rng.nextInt(_pool.length)];
-    }
-    return next;
-  }
-
-  void _nextChord({bool arrivalQuip = true}) {
-    _current = _pickRandomDifferent();
-    _remember(_current!);
-    _position = 0;
-    _clock
-      ..reset()
-      ..start();
-    if (arrivalQuip) _maybeArrivalQuip(_current!);
-    _parecido = 0;
-    _detector?.objetivoNuevo(
-      _current!.plantilla,
-      rivales: _rivalesDe(_current),
-    );
-  }
-
-  /// El usuario da el acorde por tocado.
-  void _confirm() {
-    setState(() {
-      final emitted = _score(timedOut: false);
-      _nextChord(arrivalQuip: !emitted);
-      if (_s.mode == PracticeMode.contrarreloj) {
-        _remaining = _s.secondsPerChord;
-        _startTimer();
-      }
-    });
-  }
-
-  void _navigate(int delta) {
-    setState(() {
-      _index = (_index + delta).clamp(0, _pool.length - 1);
-      _position = 0;
-      _clock
-        ..reset()
-        ..start();
-      final carta = _pool[_index];
-      _remember(carta);
-      _maybeArrivalQuip(carta);
-    });
-  }
-
-  // ---------------------------------------------------------------------------
-  // Interfaz
-  // ---------------------------------------------------------------------------
 
   @override
   Widget build(BuildContext context) {
@@ -381,20 +75,25 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
       duration: const Duration(milliseconds: 420),
       curve: Curves.easeOutCubic,
       child: AppBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(title: Text(_s.mode.label)),
-        body: _pool.isEmpty
-            ? const Center(child: Text('No hay acordes en tu selección.'))
-            : Stack(
-                children: [
-                  SafeArea(top: false, child: _buildMode(context)),
-                  Positioned.fill(
-                    child: PracticeFxLayer(id: _fxId, event: _fx),
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: AppBar(title: Text(_s.mode.label)),
+          // La vista entera escucha la sesión y se repinta cuando algo cambia
+          // en ella; no hay un solo `setState` propio en esta pantalla.
+          body: ListenableBuilder(
+            listenable: _sesion,
+            builder: (context, _) => _sesion.vacia
+                ? const Center(child: Text('No hay acordes en tu selección.'))
+                : Stack(
+                    children: [
+                      SafeArea(top: false, child: _buildMode(context)),
+                      Positioned.fill(
+                        child: PracticeFxLayer(id: _sesion.fxId, event: _sesion.fx),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-      ),
+          ),
+        ),
       ),
     );
   }
@@ -407,10 +106,13 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
         return _buildTimed(context);
       case PracticeMode.hastaAcertar:
         return _buildUntilRight(context);
+      case PracticeMode.aCiegas:
+        return _buildBlind(context);
     }
   }
 
-  /// Marcador de arriba: reloj (si toca), racha y acordes hechos.
+  /// Marcador de arriba: reloj (si toca), racha y acordes hechos. Un único
+  /// widget para los tres modos de juego: nada que duplicar al añadir uno.
   Widget _hud(BuildContext context, {bool withClock = false}) {
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -429,7 +131,7 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
             children: [
               if (withClock)
                 _Countdown(
-                  remaining: _remaining,
+                  remaining: _sesion.restante,
                   total: _s.secondsPerChord,
                   skin: AppTheme.skinOf(_s.instrument),
                 )
@@ -439,12 +141,12 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    StreakPill(streak: _streak),
+                    StreakPill(streak: _sesion.racha),
                     SizedBox(width: tight ? 6 : 10),
                     Flexible(
                       child: _counterPill(
                         context,
-                        tight ? '$_done' : '$_done hechos',
+                        tight ? '${_sesion.hechos}' : '${_sesion.hechos} hechos',
                         icon: Icons.check_rounded,
                       ),
                     ),
@@ -491,15 +193,15 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
   }
 
   Widget _chordCard(BuildContext context, CartaJuego carta,
-      {bool allowPositionNav = false}) {
+      {bool allowPositionNav = false, bool oculto = false}) {
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 460),
           child: ReactionBox(
-            id: _fxId,
-            good: _fx?.good ?? true,
+            id: _sesion.fxId,
+            good: _sesion.fx?.good ?? true,
             child: Card(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
@@ -514,24 +216,40 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
                       child: child,
                     ),
                   ),
-                  child: KeyedSubtree(
-                    key: ValueKey(
-                        '${carta.nombre}-${carta.etiqueta ?? ''}-${_s.instrument}'),
-                    child: ChordView(
-                      resolved: carta.resolved,
-                      instrument: _s.instrument,
-                      etiqueta: carta.etiqueta,
-                      position: _position,
-                      onPosition: allowPositionNav
-                          ? (i) => setState(() => _position = i)
-                          : null,
-                    ),
-                  ),
+                  child: oculto
+                      ? _nombreACiegas(context, carta)
+                      : KeyedSubtree(
+                          key: ValueKey(
+                              '${carta.nombre}-${carta.etiqueta ?? ''}-${_s.instrument}'),
+                          child: ChordView(
+                            resolved: carta.resolved,
+                            instrument: _s.instrument,
+                            etiqueta: carta.etiqueta,
+                            position: _sesion.posicion,
+                            onPosition: allowPositionNav
+                                ? _sesion.navegarPosicion
+                                : null,
+                          ),
+                        ),
                 ),
               ),
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  /// Lo único que enseña el modo a ciegas: el nombre, nada de diagrama.
+  Widget _nombreACiegas(BuildContext context, CartaJuego carta) {
+    final theme = Theme.of(context);
+    return Padding(
+      key: ValueKey('${carta.nombre}-${carta.etiqueta ?? ''}-ciego'),
+      padding: const EdgeInsets.symmetric(vertical: 40),
+      child: Text(
+        carta.resolved.fullLabel,
+        textAlign: TextAlign.center,
+        style: theme.textTheme.displaySmall?.copyWith(fontWeight: FontWeight.w800),
       ),
     );
   }
@@ -570,7 +288,7 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
   }
 
   Widget _buildDiscovery(BuildContext context) {
-    final carta = _pool[_index];
+    final carta = _sesion.repertorio[_sesion.indice];
     return Column(
       children: [
         Padding(
@@ -580,27 +298,29 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
               const Spacer(),
               _counterPill(
                 context,
-                'Acorde ${_index + 1} de ${_pool.length}',
+                'Acorde ${_sesion.indice + 1} de ${_sesion.repertorio.length}',
                 icon: Icons.explore_rounded,
               ),
             ],
           ),
         ),
-        QuipBubble(id: _quipId, quip: _quip),
+        QuipBubble(id: _sesion.quipId, quip: _sesion.quip),
         Expanded(child: _chordCard(context, carta, allowPositionNav: true)),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
           child: Row(
             children: [
               OutlinedButton.icon(
-                onPressed: _index > 0 ? () => _navigate(-1) : null,
+                onPressed:
+                    _sesion.indice > 0 ? () => _sesion.navegarIndice(-1) : null,
                 icon: const Icon(Icons.chevron_left),
                 label: const Text('Anterior'),
               ),
               const Spacer(),
               FilledButton.icon(
-                onPressed:
-                    _index < _pool.length - 1 ? () => _navigate(1) : null,
+                onPressed: _sesion.indice < _sesion.repertorio.length - 1
+                    ? () => _sesion.navegarIndice(1)
+                    : null,
                 icon: const Icon(Icons.chevron_right),
                 label: const Text('Siguiente'),
               ),
@@ -615,7 +335,7 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
   /// el botón confirma a mano.
   Widget _audioHint(BuildContext context) {
     final theme = Theme.of(context);
-    if (!_escuchando) {
+    if (!_sesion.escuchando) {
       return Text(
         'Pulsa «Lo tengo» cuando lo tengas.',
         textAlign: TextAlign.center,
@@ -637,17 +357,17 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
           ],
         ),
         const SizedBox(height: 8),
-        _MedidorParecido(valor: _parecido, ganando: _ganando),
+        _MedidorParecido(valor: _sesion.parecido, ganando: _sesion.ganando),
       ],
     );
   }
 
   Widget _buildTimed(BuildContext context) {
-    final carta = _current!;
+    final carta = _sesion.actual!;
     return Column(
       children: [
         _hud(context, withClock: true),
-        QuipBubble(id: _quipId, quip: _quip),
+        QuipBubble(id: _sesion.quipId, quip: _sesion.quip),
         Expanded(child: _chordCard(context, carta)),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
@@ -659,7 +379,7 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
                 context,
                 label: 'Lo tengo',
                 icon: Icons.check_rounded,
-                onTap: _confirm,
+                onTap: _sesion.confirmar,
               ),
             ],
           ),
@@ -669,11 +389,11 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
   }
 
   Widget _buildUntilRight(BuildContext context) {
-    final carta = _current!;
+    final carta = _sesion.actual!;
     return Column(
       children: [
         _hud(context),
-        QuipBubble(id: _quipId, quip: _quip),
+        QuipBubble(id: _sesion.quipId, quip: _sesion.quip),
         Expanded(child: _chordCard(context, carta)),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
@@ -683,7 +403,36 @@ class _ChordPracticeScreenState extends State<ChordPracticeScreen> {
                 context,
                 label: 'Lo tengo',
                 icon: Icons.check_rounded,
-                onTap: _confirm,
+                onTap: _sesion.confirmar,
+              ),
+              const SizedBox(height: 8),
+              _audioHint(context),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// El modo a ciegas: igual que "hasta que suene" pero sin diagrama. Es la
+  /// prueba de que el Árbol 5 cumple lo prometido — añadir un modo cuesta
+  /// esto, nada más: ni un campo nuevo en la sesión, ni tocar los otros tres.
+  Widget _buildBlind(BuildContext context) {
+    final carta = _sesion.actual!;
+    return Column(
+      children: [
+        _hud(context),
+        QuipBubble(id: _sesion.quipId, quip: _sesion.quip),
+        Expanded(child: _chordCard(context, carta, oculto: true)),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(
+            children: [
+              _actionButton(
+                context,
+                label: 'Lo tengo',
+                icon: Icons.check_rounded,
+                onTap: _sesion.confirmar,
               ),
               const SizedBox(height: 8),
               _audioHint(context),

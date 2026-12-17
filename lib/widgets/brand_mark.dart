@@ -89,35 +89,44 @@ class _AnimatedBrandMarkState extends State<AnimatedBrandMark>
 double _seg(double p, double start, double end) =>
     ((p - start) / (end - start)).clamp(0.0, 1.0);
 
-class _BrandMarkPainter extends CustomPainter {
-  _BrandMarkPainter({required this.progress});
+/// Pinta la marca de Acordia en cualquier lienzo, al margen del árbol de
+/// widgets. Lo usa [BrandMark] y también el generador de iconos de Android
+/// (`tool/generar_iconos.dart`), para que **el icono del móvil salga del mismo
+/// código que el logo de la app** y no puedan desincronizarse nunca.
+///
+/// Con [baldosa] en `false` dibuja solo el diagrama del Fa, sin la caja con
+/// degradado: es lo que pide la capa de primer plano del icono adaptativo de
+/// Android, que lleva el fondo en una capa aparte.
+void pintarMarcaAcordia(
+  Canvas canvas,
+  Size size, {
+  double progress = 1,
+  bool baldosa = true,
+}) {
+  final s = size.shortestSide;
+  final p = progress.clamp(0.0, 1.0);
 
-  final double progress;
+  // 1. La baldosa: crece y aparece.
+  final tileIn = Curves.easeOutBack.transform(_seg(p, 0, 0.34));
+  final scale = 0.80 + 0.20 * tileIn;
+  final tileAlpha = _seg(p, 0, 0.22);
+  if (tileAlpha <= 0) return;
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    final s = size.shortestSide;
-    final p = progress;
+  final rect = Offset.zero & Size(s, s);
 
-    // 1. La baldosa: crece y aparece.
-    final tileIn = Curves.easeOutBack.transform(_seg(p, 0, 0.34));
-    final scale = 0.80 + 0.20 * tileIn;
-    final tileAlpha = _seg(p, 0, 0.22);
-    if (tileAlpha <= 0) return;
+  canvas.save();
+  canvas.translate(s / 2, s / 2);
+  // Sin baldosa no hay caja que rebote: el diagrama se queda quieto.
+  canvas.scale(baldosa ? scale : 1.0);
+  canvas.translate(-s / 2, -s / 2);
+  // El fundido se aplica a todo el logo de una vez: en un Paint con shader,
+  // el color no pinta nada.
+  canvas.saveLayer(
+    rect,
+    Paint()..color = Colors.white.withValues(alpha: tileAlpha),
+  );
 
-    final rect = Offset.zero & Size(s, s);
-
-    canvas.save();
-    canvas.translate(s / 2, s / 2);
-    canvas.scale(scale);
-    canvas.translate(-s / 2, -s / 2);
-    // El fundido se aplica a todo el logo de una vez: en un Paint con shader,
-    // el color no pinta nada.
-    canvas.saveLayer(
-      rect,
-      Paint()..color = Colors.white.withValues(alpha: tileAlpha),
-    );
-
+  if (baldosa) {
     final rrect = RRect.fromRectAndRadius(rect, Radius.circular(s * 0.28));
     canvas.drawRRect(
       rrect,
@@ -142,88 +151,98 @@ class _BrandMarkPainter extends CustomPainter {
           ],
         ).createShader(rect),
     );
-
-    final pad = s * 0.24;
-    final inner = Rect.fromLTRB(pad, pad, s - pad, s - pad);
-
-    const strings = 4;
-    const frets = 3;
-    final xs = List<double>.generate(
-      strings,
-      (i) => inner.left + inner.width * i / (strings - 1),
-    );
-    final ys = List<double>.generate(
-      frets,
-      (j) => inner.top + inner.height * j / (frets - 1),
-    );
-
-    final gridPaint = Paint()
-      ..strokeWidth = s * 0.03
-      ..strokeCap = StrokeCap.round;
-
-    // 2. La rejilla: cada línea se extiende desde su centro, escalonada.
-    for (var i = 0; i < xs.length; i++) {
-      final f = Curves.easeOutCubic.transform(
-        _seg(p, 0.20 + i * 0.045, 0.20 + i * 0.045 + 0.26),
-      );
-      if (f <= 0) continue;
-      final cy = inner.center.dy;
-      final half = inner.height / 2 * f;
-      gridPaint.color = Colors.white.withValues(alpha: 0.42);
-      canvas.drawLine(
-        Offset(xs[i], cy - half),
-        Offset(xs[i], cy + half),
-        gridPaint,
-      );
-    }
-    for (var j = 0; j < ys.length; j++) {
-      final f = Curves.easeOutCubic.transform(
-        _seg(p, 0.30 + j * 0.05, 0.30 + j * 0.05 + 0.26),
-      );
-      if (f <= 0) continue;
-      final cx = inner.center.dx;
-      final half = inner.width / 2 * f;
-      gridPaint.color = Colors.white.withValues(alpha: 0.42);
-      canvas.drawLine(
-        Offset(cx - half, ys[j]),
-        Offset(cx + half, ys[j]),
-        gridPaint,
-      );
-    }
-
-    final r = s * 0.085;
-
-    // 3. La cejilla: barre el mástil de lado a lado, como se hace de verdad.
-    final barre = Curves.easeOutCubic.transform(_seg(p, 0.50, 0.76));
-    if (barre > 0) {
-      final x0 = xs.first;
-      canvas.drawLine(
-        Offset(x0, ys[0]),
-        Offset(x0 + (xs.last - x0) * barre, ys[0]),
-        Paint()
-          ..color = Colors.white
-          ..strokeWidth = r * 1.9
-          ..strokeCap = StrokeCap.round,
-      );
-    }
-
-    // 4. Los otros tres dedos, con rebote y uno detrás de otro.
-    final dots = [
-      Offset(xs[3], ys[1]),
-      Offset(xs[1], ys[2]),
-      Offset(xs[2], ys[2]),
-    ];
-    for (var i = 0; i < dots.length; i++) {
-      final f = Curves.elasticOut.transform(
-        _seg(p, 0.64 + i * 0.07, 0.64 + i * 0.07 + 0.36),
-      );
-      if (f <= 0) continue;
-      canvas.drawCircle(dots[i], r * f, Paint()..color = Colors.white);
-    }
-
-    canvas.restore();
-    canvas.restore();
   }
+
+  final pad = s * 0.24;
+  final inner = Rect.fromLTRB(pad, pad, s - pad, s - pad);
+
+  const strings = 4;
+  const frets = 3;
+  final xs = List<double>.generate(
+    strings,
+    (i) => inner.left + inner.width * i / (strings - 1),
+  );
+  final ys = List<double>.generate(
+    frets,
+    (j) => inner.top + inner.height * j / (frets - 1),
+  );
+
+  final gridPaint = Paint()
+    ..strokeWidth = s * 0.03
+    ..strokeCap = StrokeCap.round;
+
+  // 2. La rejilla: cada línea se extiende desde su centro, escalonada.
+  for (var i = 0; i < xs.length; i++) {
+    final f = Curves.easeOutCubic.transform(
+      _seg(p, 0.20 + i * 0.045, 0.20 + i * 0.045 + 0.26),
+    );
+    if (f <= 0) continue;
+    final cy = inner.center.dy;
+    final half = inner.height / 2 * f;
+    gridPaint.color = Colors.white.withValues(alpha: 0.42);
+    canvas.drawLine(
+      Offset(xs[i], cy - half),
+      Offset(xs[i], cy + half),
+      gridPaint,
+    );
+  }
+  for (var j = 0; j < ys.length; j++) {
+    final f = Curves.easeOutCubic.transform(
+      _seg(p, 0.30 + j * 0.05, 0.30 + j * 0.05 + 0.26),
+    );
+    if (f <= 0) continue;
+    final cx = inner.center.dx;
+    final half = inner.width / 2 * f;
+    gridPaint.color = Colors.white.withValues(alpha: 0.42);
+    canvas.drawLine(
+      Offset(cx - half, ys[j]),
+      Offset(cx + half, ys[j]),
+      gridPaint,
+    );
+  }
+
+  final r = s * 0.085;
+
+  // 3. La cejilla: barre el mástil de lado a lado, como se hace de verdad.
+  final barre = Curves.easeOutCubic.transform(_seg(p, 0.50, 0.76));
+  if (barre > 0) {
+    final x0 = xs.first;
+    canvas.drawLine(
+      Offset(x0, ys[0]),
+      Offset(x0 + (xs.last - x0) * barre, ys[0]),
+      Paint()
+        ..color = Colors.white
+        ..strokeWidth = r * 1.9
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  // 4. Los otros tres dedos, con rebote y uno detrás de otro.
+  final dots = [
+    Offset(xs[3], ys[1]),
+    Offset(xs[1], ys[2]),
+    Offset(xs[2], ys[2]),
+  ];
+  for (var i = 0; i < dots.length; i++) {
+    final f = Curves.elasticOut.transform(
+      _seg(p, 0.64 + i * 0.07, 0.64 + i * 0.07 + 0.36),
+    );
+    if (f <= 0) continue;
+    canvas.drawCircle(dots[i], r * f, Paint()..color = Colors.white);
+  }
+
+  canvas.restore();
+  canvas.restore();
+}
+
+class _BrandMarkPainter extends CustomPainter {
+  _BrandMarkPainter({required this.progress});
+
+  final double progress;
+
+  @override
+  void paint(Canvas canvas, Size size) =>
+      pintarMarcaAcordia(canvas, size, progress: progress);
 
   @override
   bool shouldRepaint(covariant _BrandMarkPainter old) =>
@@ -268,9 +287,9 @@ class BrandLockup extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               ShaderMask(
-                shaderCallback: (rect) => const LinearGradient(
-                  colors: AppTheme.brandGradient,
-                ).createShader(rect),
+                shaderCallback: (rect) =>
+                    const LinearGradient(colors: AppTheme.brandGradient)
+                        .createShader(rect),
                 child: Text(
                   AppTheme.appName,
                   maxLines: 1,

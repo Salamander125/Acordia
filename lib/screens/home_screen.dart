@@ -5,20 +5,27 @@ import '../theme/app_theme.dart';
 import '../widgets/app_background.dart';
 import '../widgets/brand_mark.dart';
 import '../widgets/fade_in.dart';
+import 'chords_setup_screen.dart';
 import 'tuner_screen.dart';
 
-/// Pantalla de inicio: la cara de la app, con una jerarquía clara. Arriba la
+/// Pantalla de inicio: la cara de la app y su **raíz de navegación**. Arriba la
 /// marca y la racha; luego el **héroe** —entrenar acordes, que es la base de
-/// Acordia y por eso manda en la pantalla—; debajo las canciones, y más abajo
-/// las herramientas (afinador, metrónomo…), más pequeñas porque pesan menos. El
-/// progreso cierra la página, reservando ya su sitio para rachas y logros.
+/// Acordia y por eso manda en la pantalla—; más abajo las herramientas
+/// (afinador, metrónomo…), más pequeñas porque pesan menos. El progreso cierra
+/// la página, reservando ya su sitio para rachas y logros.
 ///
-/// [onOpenSection] cambia a la pestaña indicada (1 Acordes, 2 Canciones), que
-/// gestiona el [HomeShell].
+/// Cada acceso **empuja** su pantalla sobre esta (`Navigator.push`), así que se
+/// va y se vuelve con el botón de atrás de siempre. Antes había una barra
+/// inferior de secciones que repetía estos mismos accesos; sobraba.
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key, required this.onOpenSection});
+  const HomeScreen({super.key});
 
-  final ValueChanged<int> onOpenSection;
+  /// Abre una pantalla encima de la de inicio.
+  static void abrir(BuildContext context, Widget pantalla) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => pantalla),
+    );
+  }
 
   /// Saludo según la hora: lo que diría alguien al abrirte la sala.
   static String greeting(DateTime now) {
@@ -89,19 +96,8 @@ class HomeScreen extends StatelessWidget {
                           'Te los voy sacando y tú los colocas. El corazón de Acordia.',
                       cta: 'Practicar',
                       gradient: AppTheme.brandGradient,
-                      onTap: () => onOpenSection(1),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  FadeIn(
-                    delay: const Duration(milliseconds: 310),
-                    child: _ActionCard(
-                      icon: Icons.library_music_rounded,
-                      title: 'Canciones',
-                      subtitle:
-                          'Tu cancionero: enlaces, audio y tus notas para no perderte.',
-                      gradient: AppTheme.coolGradient,
-                      onTap: () => onOpenSection(2),
+                      onTap: () =>
+                          abrir(context, const ChordsSetupScreen()),
                     ),
                   ),
                   const SizedBox(height: 26),
@@ -119,11 +115,7 @@ class HomeScreen extends StatelessWidget {
                             icon: Icons.graphic_eq_rounded,
                             label: 'Afinador',
                             gradient: AppTheme.toolSkin.gradient,
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => const TunerScreen(),
-                              ),
-                            ),
+                            onTap: () => abrir(context, const TunerScreen()),
                           ),
                         ),
                         const SizedBox(width: 12),

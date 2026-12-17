@@ -1,46 +1,23 @@
-import 'dart:convert';
-
-import 'package:shared_preferences/shared_preferences.dart';
-
+import '../data/daos/canciones_dao.dart';
+import '../data/db/app_database.dart';
 import '../models/song.dart';
 
-/// Persistencia sencilla de la biblioteca de canciones usando
-/// [SharedPreferences] (se guarda toda la lista como una cadena JSON).
-///
-/// Es suficiente para una biblioteca personal. Si algún día crece mucho,
-/// se podría migrar a una base de datos (sqflite / drift) sin tocar la UI.
+/// Persistencia de la biblioteca de canciones (Árbol 4: tabla `canciones`
+/// sobre `drift`). La migración desde `SharedPreferences`
+/// (`musicguide_songs_v1`) corre sola, una vez, al crear la BDD -ver
+/// `AppDatabase._migrarCanciones`-, así que esta clase no tiene que saber que
+/// ese formato existió nunca.
 class SongRepository {
-  // Conserva el nombre antiguo a proposito: cambiarlo dejaria huerfanas
-  // las canciones ya guardadas en los dispositivos. La migracion a la BDD
-  // (Arbol 4) leera esta misma clave.
-  static const _key = 'musicguide_songs_v1';
+  SongRepository({CancionesDao? dao}) : _dao = dao ?? CancionesDao(AppDatabase.instance);
+
+  final CancionesDao _dao;
 
   List<Song> _songs = [];
   List<Song> get songs => List.unmodifiable(_songs);
 
   Future<void> load() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_key);
-    if (raw == null || raw.isEmpty) {
-      _songs = [];
-      return;
-    }
-    try {
-      final decoded = jsonDecode(raw) as List<dynamic>;
-      _songs = decoded
-          .map((e) => Song.fromJson(e as Map<String, dynamic>))
-          .toList();
-    } catch (_) {
-      // Si el formato guardado es inválido, empezamos de cero sin romper.
-      _songs = [];
-    }
+    _songs = await _dao.obtenerTodas();
     _sort();
-  }
-
-  Future<void> _persist() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = jsonEncode(_songs.map((s) => s.toJson()).toList());
-    await prefs.setString(_key, raw);
   }
 
   void _sort() {
@@ -49,12 +26,13 @@ class SongRepository {
   }
 
   Future<void> add(Song song) async {
+    await _dao.insertarOActualizar(song);
     _songs.add(song);
     _sort();
-    await _persist();
   }
 
   Future<void> update(Song song) async {
+    await _dao.insertarOActualizar(song);
     final index = _songs.indexWhere((s) => s.id == song.id);
     if (index == -1) {
       _songs.add(song);
@@ -62,12 +40,11 @@ class SongRepository {
       _songs[index] = song;
     }
     _sort();
-    await _persist();
   }
 
   Future<void> remove(String id) async {
+    await _dao.borrar(id);
     _songs.removeWhere((s) => s.id == id);
-    await _persist();
   }
 
   /// Búsqueda por título, artista o notas (sin distinguir mayúsculas).

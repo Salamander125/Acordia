@@ -170,171 +170,6 @@ class _PagedCardGridState extends State<_PagedCardGrid> {
   }
 }
 
-/// Barra de progreso del flujo: tres hitos unidos por una línea que se va
-/// tiñendo. Los ya hechos llevan un check y se puede volver a cualquiera.
-class _StepBar extends StatelessWidget {
-  const _StepBar({required this.current, required this.onTap});
-
-  final int current;
-  final ValueChanged<int> onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 4, 24, 18),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              // En un móvil los tres nombres no caben de ninguna manera: los
-              // números se quedan en la barra y el nombre del paso en el que
-              // estás baja debajo, que es el único que importa ahora mismo.
-              final compact = constraints.maxWidth < 440;
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      for (var i = 0; i < _Step.values.length; i++) ...[
-                        _StepDot(
-                          index: i,
-                          label: _Step.values[i].label,
-                          showLabel: !compact,
-                          state: i < current
-                              ? _DotState.done
-                              : i == current
-                                  ? _DotState.current
-                                  : _DotState.todo,
-                          onTap: () => onTap(i),
-                        ),
-                        if (i != _Step.values.length - 1)
-                          Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 10),
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 280),
-                                height: 2,
-                                color: i < current
-                                    ? scheme.primary.withValues(alpha: 0.7)
-                                    : scheme.outlineVariant,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ],
-                  ),
-                  if (compact) ...[
-                    const SizedBox(height: 10),
-                    // Cambia con una disolución corta, para que se note que
-                    // has pasado de paso sin dar un salto brusco.
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 260),
-                      child: Text(
-                        _Step.values[current].label,
-                        key: ValueKey(current),
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: scheme.primary,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.3,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-enum _DotState { done, current, todo }
-
-class _StepDot extends StatelessWidget {
-  const _StepDot({
-    required this.index,
-    required this.label,
-    required this.state,
-    required this.onTap,
-    this.showLabel = true,
-  });
-
-  final int index;
-  final String label;
-  final _DotState state;
-  final VoidCallback onTap;
-
-  /// En móvil se apaga: el nombre del paso se muestra una sola vez debajo.
-  final bool showLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final active = state != _DotState.todo;
-    final color = active ? scheme.primary : scheme.onSurfaceVariant;
-
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Padding(
-        // Sin etiqueta el punto se queda pequeño para un dedo, así que el
-        // relleno vertical compensa hasta los 48 px de zona de toque.
-        padding: EdgeInsets.symmetric(horizontal: 8, vertical: showLabel ? 6 : 10),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 240),
-              width: 28,
-              height: 28,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: state == _DotState.current
-                    ? scheme.primary
-                    : Colors.transparent,
-                border: Border.all(
-                  color: active ? scheme.primary : scheme.outlineVariant,
-                  width: 2,
-                ),
-              ),
-              child: state == _DotState.done
-                  ? Icon(Icons.check_rounded, size: 16, color: scheme.primary)
-                  : Text(
-                      '${index + 1}',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: state == _DotState.current
-                            ? scheme.onPrimary
-                            : scheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-            ),
-            if (showLabel) ...[
-              const SizedBox(width: 9),
-              Text(
-                label,
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: color,
-                  fontWeight: state == _DotState.current
-                      ? FontWeight.w800
-                      : FontWeight.w600,
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// Pie del flujo: atrás a la izquierda y, a la derecha, "Siguiente" o el botón
 /// grande de "Empezar" con el recuento encima.
 class _Footer extends StatelessWidget {
@@ -450,14 +285,10 @@ class _Footer extends StatelessWidget {
 
     return SafeArea(
       top: false,
-      child: Container(
+      // Sin fondo ni filete: el pie va sobre el degradado, como en la
+      // pantalla de práctica. La franja y la raya partían la pantalla en dos.
+      child: Padding(
         padding: const EdgeInsets.fromLTRB(24, 14, 24, 16),
-        decoration: BoxDecoration(
-          color: scheme.surface.withValues(alpha: 0.72),
-          border: Border(
-            top: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.6)),
-          ),
-        ),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 980),
@@ -665,12 +496,16 @@ const Map<PracticeMode, List<Color>> _modeGradients = {
   PracticeMode.descubrimiento: AppTheme.coolGradient,
   PracticeMode.contrarreloj: [Color(0xFFFFC94D), Color(0xFFF5A524)],
   PracticeMode.hastaAcertar: [Color(0xFFE8743C), Color(0xFFC2410C)],
+  // "A ciegas" todavía no tiene tarjeta en este asistente (ver el comentario
+  // del switch de más abajo); el color queda listo para cuando la tenga.
+  PracticeMode.aCiegas: [Color(0xFF6B5BD6), Color(0xFF4A3B9E)],
 };
 
 const Map<PracticeMode, IconData> _modeDetailIcons = {
   PracticeMode.descubrimiento: Icons.explore_rounded,
   PracticeMode.contrarreloj: Icons.timer_rounded,
   PracticeMode.hastaAcertar: Icons.verified_rounded,
+  PracticeMode.aCiegas: Icons.visibility_off_rounded,
 };
 
 /// Tarjeta de modo de práctica, con ilustración propia arriba: la carta que
@@ -1005,6 +840,10 @@ class _ModeArtPainter extends CustomPainter {
         _paintClock(canvas, center, r);
       case PracticeMode.hastaAcertar:
         _paintTarget(canvas, center, r);
+      case PracticeMode.aCiegas:
+        // Reutiliza la diana: no tiene tarjeta en el asistente todavía, así
+        // que ninguna ilustración propia se ha dibujado para ella.
+        _paintTarget(canvas, center, r);
     }
   }
 
@@ -1132,34 +971,7 @@ class _DialDificultad extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Peldaños: barras que se llenan hasta el nivel elegido. Tócalas para
-        // saltar directo a ese peldaño.
-        Row(
-          children: [
-            for (var i = 1; i <= maxNivel; i++) ...[
-              if (i > 1) const SizedBox(width: 6),
-              Expanded(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => onChanged(i),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
-                    height: 12,
-                    decoration: BoxDecoration(
-                      color: i <= nivel
-                          ? scheme.primary
-                          : scheme.primary.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-        const SizedBox(height: 18),
-        // Tarjeta del nivel actual, con los botones − / + a los lados.
+        // Tarjeta del nivel actual: la mascota manda, y debajo el mando.
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -1167,44 +979,108 @@ class _DialDificultad extends StatelessWidget {
             borderRadius: BorderRadius.circular(20),
             border: Border.all(color: scheme.primary.withValues(alpha: 0.25)),
           ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _DialBtn(
-                icon: Icons.remove_rounded,
-                onTap: nivel > 1 ? () => onChanged(nivel - 1) : null,
+              // La carita del nivel: es lo primero que se mira, y cambia con
+              // un rebote al subir o bajar de peldaño.
+              Row(
+                children: [
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 260),
+                    transitionBuilder: (child, anim) => ScaleTransition(
+                      scale: CurvedAnimation(
+                        parent: anim,
+                        curve: Curves.easeOutBack,
+                      ),
+                      child: FadeTransition(opacity: anim, child: child),
+                    ),
+                    child: MascotaNivel(
+                      key: ValueKey(nivel),
+                      nivel: nivel,
+                      size: 58,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          count == 0
+                              ? 'Nivel $nivel/$maxNivel'
+                              : 'Nivel $nivel/$maxNivel · $count acordes',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: scheme.primary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(info.nombre, style: theme.textTheme.titleMedium),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      count == 0
-                          ? 'Nivel $nivel/$maxNivel'
-                          : 'Nivel $nivel/$maxNivel · $count acordes',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: scheme.primary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(info.nombre, style: theme.textTheme.titleMedium),
-                    const SizedBox(height: 4),
-                    Text(
-                      info.descripcion,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                        height: 1.3,
-                      ),
-                    ),
-                  ],
+              const SizedBox(height: 10),
+              Text(
+                info.descripcion,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                  height: 1.3,
                 ),
               ),
-              const SizedBox(width: 14),
-              _DialBtn(
-                icon: Icons.add_rounded,
-                onTap: nivel < maxNivel ? () => onChanged(nivel + 1) : null,
+              const SizedBox(height: 14),
+              // El mando, todo en una fila: − , los peldaños, + . Las barras se
+              // pueden tocar para saltar directo a un peldaño, y su zona
+              // sensible es más alta que la barra para poder acertarle.
+              Row(
+                children: [
+                  _DialBtn(
+                    icon: Icons.remove_rounded,
+                    onTap: nivel > 1 ? () => onChanged(nivel - 1) : null,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Row(
+                      children: [
+                        for (var i = 1; i <= maxNivel; i++) ...[
+                          if (i > 1) const SizedBox(width: 5),
+                          Expanded(
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => onChanged(i),
+                              child: SizedBox(
+                                height: 34,
+                                child: Center(
+                                  child: AnimatedContainer(
+                                    duration:
+                                        const Duration(milliseconds: 220),
+                                    curve: Curves.easeOutCubic,
+                                    height: 12,
+                                    decoration: BoxDecoration(
+                                      color: i <= nivel
+                                          ? scheme.primary
+                                          : scheme.primary
+                                              .withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _DialBtn(
+                    icon: Icons.add_rounded,
+                    onTap: nivel < maxNivel ? () => onChanged(nivel + 1) : null,
+                  ),
+                ],
               ),
             ],
           ),

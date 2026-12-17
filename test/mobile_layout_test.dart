@@ -103,7 +103,7 @@ void main() {
     testWidgets('el inicio entra completo en $nombre', (tester) async {
       usarMovil(tester, size);
       await tester.pumpWidget(
-        _app(HomeScreen(onOpenSection: (_) {})),
+        _app(const HomeScreen()),
       );
       await dejarPasar(tester);
       expect(find.text('¿Qué practicamos hoy?'), findsOneWidget);

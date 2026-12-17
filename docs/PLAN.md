@@ -481,6 +481,33 @@ Fuera: técnica vocal, letras, y separar la voz de una mezcla.
 
 ---
 
+### Árbol 16 — Sincronización entre dispositivos (Supabase) · opcional, sin fecha
+
+**Por qué no antes:** el Árbol 4 montó la persistencia local (`drift` sobre
+`sqlite3`) a propósito sin nube ni cuentas -es justo lo que pedían las
+reglas transversales de este documento-, y eso sigue siendo lo correcto
+aunque este árbol algún día entre: **local-first siempre**, nube como
+sincronización encima, nunca como sustituto. Nadie quiere que practicar un
+acorde deje de guardar el intento por no tener cobertura.
+
+**Entra, el día que haga falta de verdad** (David usando Acordia en más de
+un dispositivo suyo, no antes):
+- Supabase como backend de sincronización: Postgres + Auth.
+- Cuentas de usuario (login), que hoy la app no tiene ni necesita.
+- Estrategia de conflicto cuando el mismo dato cambia en dos sitios sin red
+  entre medias (el caso real: canciones y afinaciones mías, editadas en el
+  móvil y en otro dispositivo).
+- Política de privacidad actualizada: hoy dice "nada sale del dispositivo"
+  (Árbol 7) y con cuentas hay que ser exactos sobre qué sí sube y por qué.
+- ⚠️ Licencia y condiciones de Supabase, y coste a la escala de la app, antes
+  de adoptarlo -la misma regla que con cualquier dependencia o servicio,
+  ver [LICENCIAS.md](LICENCIAS.md).
+
+**No entra:** sustituir `drift` por Supabase. La BDD local sigue siendo la
+fuente de verdad en el dispositivo; Supabase sincroniza, no reemplaza.
+
+---
+
 ## 6. Reglas transversales
 
 No son árboles: las cumple **cada** árbol.
@@ -523,8 +550,12 @@ generadas: un seno de 440 Hz tiene que dar La.
 
 ## 7. Fuera del plan
 
-Reconocimiento automático de acordes de una canción grabada, nube y
-sincronización, cuentas de usuario, multijugador, suscripciones y anuncios.
+Reconocimiento automático de acordes de una canción grabada, multijugador,
+suscripciones y anuncios.
 
 No está descartado todo para siempre, pero nada de esto condiciona ninguna
 decisión de los árboles de arriba.
+
+Nube, sincronización y cuentas de usuario **ya no están aquí**: tienen su
+propio árbol (16), opcional y sin fecha, el día que David use Acordia en
+más de un dispositivo a la vez.

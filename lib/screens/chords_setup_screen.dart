@@ -8,6 +8,7 @@ import '../models/practice.dart';
 import '../services/chord_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_background.dart';
+import '../widgets/mascota_nivel.dart';
 import '../widgets/pressable.dart';
 import '../widgets/selectable_card.dart';
 import 'chord_practice_screen.dart';
@@ -165,10 +166,15 @@ class _ChordsSetupScreenState extends State<ChordsSetupScreen> {
       ),
       duration: const Duration(milliseconds: 420),
       curve: Curves.easeOutCubic,
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(title: const Text('Acordes')),
-        body: AppBackground(child: content),
+      // El fondo envuelve al Scaffold, no al revés: así el degradado pasa por
+      // detrás de la barra de título y no se ve la franja oscura que dejaba
+      // la AppBar al quedarse fuera. Igual que en la pantalla de práctica.
+      child: AppBackground(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: AppBar(title: const Text('Acordes')),
+          body: content,
+        ),
       ),
     );
   }
@@ -176,7 +182,6 @@ class _ChordsSetupScreenState extends State<ChordsSetupScreen> {
   Widget _buildFlow(BuildContext context) {
     return Column(
       children: [
-        _StepBar(current: _step, onTap: (i) => _goTo(i, forward: i > _step)),
         Expanded(
           child: AnimatedSwitcher(
             duration: const Duration(milliseconds: 320),
@@ -425,6 +430,10 @@ class _ChordsSetupScreenState extends State<ChordsSetupScreen> {
         return '${_settings.secondsPerChord} s por acorde';
       case PracticeMode.hastaAcertar:
         return 'Hasta que suene limpio';
+      case PracticeMode.aCiegas:
+        // Sin tarjeta propia todavía en este asistente: el caso existe solo
+        // para que el switch siga exhaustivo (Dart 3 lo exige con un enum).
+        return 'Sin diagrama';
     }
   }
 
