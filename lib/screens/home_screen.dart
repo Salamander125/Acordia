@@ -6,6 +6,7 @@ import '../widgets/app_background.dart';
 import '../widgets/brand_mark.dart';
 import '../widgets/fade_in.dart';
 import 'chords_setup_screen.dart';
+import 'library_screen.dart';
 import 'tuner_screen.dart';
 
 /// Pantalla de inicio: la cara de la app y su **raíz de navegación**. Arriba la
@@ -98,6 +99,16 @@ class HomeScreen extends StatelessWidget {
                       gradient: AppTheme.brandGradient,
                       onTap: () =>
                           abrir(context, const ChordsSetupScreen()),
+                    ),
+                  ),
+                  const SizedBox(height: 26),
+                  FadeIn(
+                    delay: const Duration(milliseconds: 300),
+                    child: _ActionCard(
+                      icon: Icons.library_music_rounded,
+                      title: 'Tus canciones',
+                      subtitle: 'Lo que quieres aprender, apuntado.',
+                      onTap: () => abrir(context, const LibraryScreen()),
                     ),
                   ),
                   const SizedBox(height: 26),

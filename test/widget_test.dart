@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:acordia/screens/chords_setup_screen.dart';
 import 'package:acordia/screens/home_screen.dart';
+import 'package:acordia/screens/library_screen.dart';
 import 'package:acordia/theme/app_theme.dart';
 
 void main() {
@@ -22,8 +23,8 @@ void main() {
     expect(find.text('A tocar acordes'), findsOneWidget);
     expect(find.text('Afinador'), findsOneWidget);
 
-    // Canciones está desactivada por ahora: no debe aparecer.
-    expect(find.text('Canciones'), findsNothing);
+    // Canciones ya tiene su acceso propio (Árbol 6).
+    expect(find.text('Tus canciones'), findsOneWidget);
 
     // La lista es perezosa: hay que bajar hasta la última tarjeta.
     await tester.scrollUntilVisible(
@@ -58,6 +59,21 @@ void main() {
     expect(find.byType(ChordsSetupScreen), findsOneWidget);
 
     // Y hay botón de volver, porque la pantalla va empujada sobre la de inicio.
+    expect(find.byType(BackButton), findsOneWidget);
+  });
+
+  testWidgets('Tus canciones abre la biblioteca, y se puede volver',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(theme: AppTheme.light(), home: const HomeScreen()),
+    );
+    await tester.pump();
+
+    await tester.tap(find.text('Tus canciones'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byType(LibraryScreen), findsOneWidget);
     expect(find.byType(BackButton), findsOneWidget);
   });
 }

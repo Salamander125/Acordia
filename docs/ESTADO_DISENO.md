@@ -48,15 +48,31 @@ la foto de ahora mismo.
 - Simetría: toda fila o rejilla incompleta se centra, nunca se queda pegada
   a un lado.
 
+- **Árbol 6 (las cuatro secciones)**: hecho esta sesión, sin barra inferior
+  (se probó y se descartó antes, en el Árbol 3: "sobraba"). Las secciones
+  siguen siendo accesos en `home_screen.dart`, no rutas con nombre:
+  - **Canciones** era el agujero real — `LibraryScreen` ya existía (con
+    búsqueda, edición, BDD) pero no tenía ningún acceso desde ningún sitio.
+    Ahora hay una `_ActionCard` ("Tus canciones") entre el héroe y
+    Herramientas.
+  - **Herramientas** y **Progreso** ya tenían su sitio reservado de antes
+    (afinador real, metrónomo y logros marcados "Pronto"/deshabilitados):
+    no hizo falta tocarlos.
+  - Test nuevo en `widget_test.dart` que abre la biblioteca desde el acceso
+    y comprueba que se puede volver. El test viejo que esperaba que
+    "Canciones" **no** apareciera se actualizó: ya aparece, a propósito.
+
 ## Pendiente
 
 - El modo "A ciegas" (ver `ESTADO_CODIGO.md`) no tiene tarjeta en el
   asistente — decidir si entra y con qué ilustración/color.
 - Sonido al pulsar la tarjeta de instrumento: apuntado en el plan, no hecho
   (necesita muestras de audio con licencia, ver `LICENCIAS.md`).
+- Canciones no tiene color de instrumento reservado (la sección A nunca lo
+  tuvo en el plan): su tarjeta usa el gris neutro de `_ActionCard` sin
+  degradado. Decidir si le hace falta uno el día que la sección crezca.
 
 ## Siguiente candidato natural
 
-Ninguno abierto ahora mismo: el tema visual se dio por cerrado la sesión
-pasada ("con eso daría por ahora finalizado el tema visual"). Repasar aquí
-el día que surja algo nuevo.
+Ninguno abierto ahora mismo en diseño puro. El árbol 11 (progreso) es quien
+le daría contenido real a la tarjeta de "Tus logros", hoy deshabilitada.

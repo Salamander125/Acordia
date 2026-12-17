@@ -250,11 +250,19 @@ acorde, sin diagrama) tiene que costar un archivo pequeño y nada más.
 
 ---
 
-### Árbol 6 — Las cuatro secciones
+### Árbol 6 — Las cuatro secciones · **hecho**
 
 Navegación a **Inicio · Entrenar · Canciones · Herramientas · Progreso**, con
 las dos nuevas vacías pero con su sitio reservado. Barato y deja el esqueleto
 listo. Va después del Árbol 3 para hacerlo ya con forma de móvil.
+
+Sin barra inferior: se probó y se descartó en el Árbol 3 ("sobraba"), y sigue
+sin hacer falta — las cinco secciones son accesos en `home_screen.dart`, no
+rutas con nombre. El trabajo real era **Canciones**: `LibraryScreen` ya
+existía entera (BDD, búsqueda, edición) pero no tenía ningún acceso desde
+ningún sitio. Herramientas y Progreso ya tenían su hueco reservado de antes
+(afinador real, metrónomo y logros marcados "Pronto"/deshabilitados). Ver
+`ESTADO_DISENO.md`.
 
 ---
 
